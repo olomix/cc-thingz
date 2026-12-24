@@ -1,8 +1,8 @@
 # olomix-cc-thingz
 
 A personal [Claude Code](https://docs.claude.com/en/docs/claude-code) plugin
-marketplace. It currently ships five plugins, **fsnotes**, **gh-lookup**,
-**dotfiles**, **html-popup**, and **session-park**.
+marketplace. It currently ships six plugins, **fsnotes**, **gh-lookup**,
+**dotfiles**, **html-popup**, **session-park**, and **opsx-flow**.
 
 ## fsnotes
 
@@ -290,6 +290,64 @@ transcript (without it the current directory is used).
 /plugin install session-park
 ```
 
+## opsx-flow
+
+Drives one [OpenSpec](https://github.com/Fission-AI/OpenSpec) change from
+proposal to a reviewed implementation in a single run: "opsx-flow", "drive
+this change", "propose and implement with review".
+
+```
+propose → branch → spec review ⟲ → apply → verify ⟲ → final review ⟲ → done
+```
+
+The reviews are [revmux](https://github.com/umputun/revmux) rounds. A
+finding with one obvious fix is fixed and committed. A finding with several
+valid fixes, or one that changes behavior or scope, needs a decision.
+Outside agterm the user gets it, one question at a time.
+
+Inside [agterm](https://github.com/umputun/agterm) a **council** decides
+instead. `skills/opsx-flow/scripts/council.sh` opens a session next to the
+current one, splits it, and starts Claude Code on the left and Codex on the
+right. Both read the same context file and `council-rules.md`, debate
+through agterm's pane mailboxes, and the Claude member writes one decision
+file: the outcome, the reasons and the dissent for every question. The run
+applies the decisions, reuses the session for later questions, closes it at
+the end, and lists every question and its chosen solution in the report.
+
+The council members only research:
+
+- Claude Code runs in `dontAsk` mode with an allow list: reads, web search,
+  the mailbox send, read-only `git`, and writes under `.opsx-flow/` only.
+- Codex runs in the `workspace-write` sandbox rooted in `.opsx-flow/`, with
+  web search and no network for commands. `COUNCIL_CODEX_NETWORK=1` opens
+  that network; the sandbox then no longer stops a command that changes a
+  cluster or a cloud account.
+- `council.sh wait` compares the head commit and the worktree before and
+  after, and refuses a decision when they differ.
+- `skills/opsx-flow/council-allow.txt` adds read-only `kubectl`, `helm`,
+  `aws` and `terraform` commands for the Claude member, and denies the
+  ones that print secrets. Your own rules go into
+  `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
+  `!` in front for a deny rule. The report lists the commands the members
+  were refused, with the rule line that would allow each.
+
+### Requirements
+
+The OpenSpec skills and the `openspec` CLI, the **revmux** plugin, `git`
+and `jq`.
+
+The council is optional. It needs agterm 0.40 or later, Codex, and the
+[two-agent-mailbox-chat](https://github.com/umputun/agterm/tree/master/cookbook/two-agent-mailbox-chat)
+recipe installed for both agents. Without any of them the skill asks the
+user, as it does outside agterm.
+
+### Install
+
+```
+/plugin marketplace add olomix/cc-thingz
+/plugin install opsx-flow
+```
+
 ## Development
 
 ```
@@ -313,6 +371,11 @@ tests/html-popup_test.sh
 shellcheck tests/session-park_test.sh \
   plugins/session-park/skills/session-park/scripts/*.sh
 tests/session-park_test.sh
+
+shellcheck tests/opsx-flow_test.sh \
+  plugins/opsx-flow/skills/opsx-flow/scripts/*.sh \
+  tests/fixtures/fake-agtermctl.sh tests/fixtures/fake-council-tool.sh
+tests/opsx-flow_test.sh
 ```
 
 Tests are pure bash with no external framework. The fsnotes tests build a
@@ -322,7 +385,10 @@ they never call the real binary or the network; the dotfiles tests build a
 throwaway bare repo and work-tree in a temp dir via `DOTFILES_GIT_DIR` /
 `DOTFILES_WORK_TREE` and never touch the real `~/.dotfiles` or `$HOME`; the
 session-park tests use fixture notes and a fake `CLAUDE_CONFIG_DIR`, so they
-never read real notes or transcripts; the
+never read real notes or transcripts; the opsx-flow tests replace
+`agtermctl`, `codex`, `claude` and `mailbox-chat.py` via `AGTERMCTL`,
+`CODEX_BIN`, `CLAUDE_BIN` and `MAILBOX_CHAT`, so they never open a session
+or start an agent; the
 html-popup build tests use a fake compiler via `HTML_POPUP_SWIFTC` and a temp
 cache dir, its fake-viewer tests replace `open` via `HTML_POPUP_OPEN`, while
 its viewer tests compile the real viewer and drive invisible

@@ -28,6 +28,11 @@
       "name": "session-park",
       "source": "./plugins/session-park",
       "description": "Park the current Claude Code session: add its `claude --resume` command to an FSNotes list of unfinished sessions."
+    },
+    {
+      "name": "opsx-flow",
+      "source": "./plugins/opsx-flow",
+      "description": "Drive an OpenSpec change from proposal to a reviewed implementation with revmux review loops; in agterm a Claude + Codex council decides the findings that have no obvious fix."
     }
   ]
 }

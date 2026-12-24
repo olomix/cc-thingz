@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# Run the opsx-flow council: a Claude Code and a Codex in one agterm split
+# that decide non-obvious findings together. See SKILL.md, "Council".
+#
+#   council.sh check
+#   council.sh start --cwd DIR --name NAME --context FILE
+#   council.sh send  --session SID --pane PANE_ID --context FILE
+#   council.sh wait  --session SID --context FILE --decision FILE [--timeout SECONDS]
+#   council.sh close --session SID
+#   council.sh settings        (print the chair's permission settings)
+#
+# Exit: 0 ok, 1 failure, 2 the council session is gone, 3 a member changed
+# the worktree, 4 both members stopped without a decision, 5 no council is
+# possible here (not inside agterm, or a tool is missing), 124 timeout.
+#
+# AGTERMCTL, MAILBOX_CHAT, CODEX_BIN and CLAUDE_BIN name the tools this
+# script itself runs or looks for; the tests replace them.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+skill_dir=$(dirname "$here")
+rules="$skill_dir/council-rules.md"
+ctl=${AGTERMCTL:-agtermctl}
+mailbox=${MAILBOX_CHAT:-mailbox-chat.py}
+codex_bin=${CODEX_BIN:-codex}
+claude_bin=${CLAUDE_BIN:-claude}
+poll=${COUNCIL_POLL:-5}
+
+die() {
+  echo "council: $*" >&2
+  exit 1
+}
+
+# Print the tree node of session $1, or nothing when it is not open.
+node() {
+  "$ctl" tree --json | jq -c --arg s "$1" '[.. | objects | select(.id? == $s)][0] // empty'
+}
+
+# What the members must leave untouched: the head commit and the worktree
+# outside .opsx-flow. Empty outside a git repository.
+fingerprint() {
+  git -C "$1" rev-parse HEAD 2>/dev/null || return 0
+  git -C "$1" status --porcelain -- . ':!.opsx-flow' | shasum | cut -d' ' -f1
+}
+
+save_guard() {
+  { echo "$1"; fingerprint "$1"; } >"$2.guard"
+}
+
+# The members can write only here and in temp folders. Everything they are
+# not allowed is refused without a prompt: nobody watches these panes.
+claude_settings() {
+  # The list the skill ships, then the user's own, which stays out of the
+  # skill's repository.
+  local own=${COUNCIL_ALLOW_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/opsx-flow/council-allow.txt}
+  local extra
+  extra=$(cat "$skill_dir/council-allow.txt" 2>/dev/null || true)$'\n'$(cat "$own" 2>/dev/null || true)
+  jq -cn --arg extra "$extra" '
+    ($extra | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0 and (startswith("#") | not)))) as $lines |
+    {permissions: {allow: ([
+    "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "Edit(./.opsx-flow/**)",
+    "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
+    "Bash(git status*)", "Bash(git log*)", "Bash(git diff*)", "Bash(git show*)",
+    "Bash(git blame*)", "Bash(ls)", "Bash(ls *)", "Bash(rg *)", "Bash(grep *)",
+    "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
+  ] + ($lines | map(select(startswith("!") | not)))), deny: ([
+    "Bash(git * --output*)", "Bash(rg * --pre*)", "Bash(rg * --hostname-bin*)"
+  ] + ($lines | map(select(startswith("!")) | .[1:])))}}'
+}
+
+# The newest astra the installed Codex lists; empty keeps Codex's own default.
+codex_model() {
+  if [[ -n ${COUNCIL_CODEX_MODEL:-} ]]; then
+    echo "$COUNCIL_CODEX_MODEL"
+    return
+  fi
+  "$codex_bin" debug models 2>/dev/null |
+    jq -r '[.models[] | select(.slug | test("astra"))][0].slug // empty' 2>/dev/null || true
+}
+
+# Say why no council can run here, and exit 5; silent when one can.
+check() {
+  [[ ${AGTERM_ENABLED:-} == 1 && -n ${AGTERM_SESSION_ID:-} && -n ${AGTERM_WINDOW_ID:-} ]] || {
+    echo "council: not inside an agterm session" >&2
+    exit 5
+  }
+  local tool
+  for tool in "$ctl" jq "$claude_bin" "$codex_bin" "$mailbox"; do
+    command -v "$tool" >/dev/null || {
+      echo "council: $tool is not on PATH" >&2
+      exit 5
+    }
+  done
+}
+
+start() {
+  local cwd='' name='council' context=''
+  while (($#)); do
+    case $1 in
+      --cwd) cwd=$2 ;;
+      --name) name=$2 ;;
+      --context) context=$2 ;;
+      *) die "start: unknown option $1" ;;
+    esac
+    shift 2
+  done
+  check
+  [[ -d $cwd && -f $context && -f $rules ]] || die "start: need --cwd DIR and --context FILE"
+  [[ -n $(node "$AGTERM_SESSION_ID") ]] || die "this session is not in agterm's tree"
+
+  local win=$AGTERM_WINDOW_ID sid
+  sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
+    --no-select --window "$win" --json | jq -r '.result.id // empty')
+  [[ -n $sid ]] || die "session new returned no id"
+  "$ctl" session split on --target "$sid" --window "$win" >/dev/null ||
+    { close_session "$sid"; die "split failed"; }
+
+  local n left right
+  n=$(node "$sid")
+  left=$(jq -r '.surfaces[] | select(.kind == "left") | .paneID' <<<"$n")
+  right=$(jq -r '.surfaces[] | select(.kind == "right") | .paneID' <<<"$n")
+  [[ -n $left && -n $right ]] || die "no pane ids for session $sid"
+
+  local scratch="$cwd/.opsx-flow"
+  mkdir -p "$scratch"
+  save_guard "$cwd" "$context"
+
+  local claude_env='' codex_env='' model model_arg='' codex_net=''
+  # Off by default: with network on, nothing stops a command that changes
+  # a cluster or a cloud account, and nobody is there to approve it.
+  [[ ${COUNCIL_CODEX_NETWORK:-} == 1 ]] && codex_net='-c sandbox_workspace_write.network_access=true '
+  [[ -n ${CLAUDE_CONFIG_DIR:-} ]] && claude_env=$(printf 'CLAUDE_CONFIG_DIR=%q ' "$CLAUDE_CONFIG_DIR")
+  [[ -n ${CODEX_HOME:-} ]] && codex_env=$(printf 'CODEX_HOME=%q ' "$CODEX_HOME")
+  model=$(codex_model)
+  [[ -n $model ]] && model_arg=$(printf -- '-m %q ' "$model")
+
+  local prompt codex_line claude_line
+  # Codex goes first: it takes mail only after its first prompt has run.
+  # Codex runs in the scratch folder: its sandbox lets it write there and in
+  # temp folders, which its mailbox sends need, and nowhere else in the repo.
+  prompt="You are the Codex member of an opsx-flow council. The repository is $cwd; you run in its scratch folder and cannot write outside it. Read $rules and then $context, and do what the rules say for Codex."
+  codex_line=$(printf 'cd %q && %scommand codex --no-daemon %s-c model_reasoning_effort=high -s workspace-write -a never --search %s%q' \
+    "$scratch" "$codex_env" "$model_arg" "$codex_net" "$prompt")
+  prompt="You are the Claude member (the chair) of an opsx-flow council. Read $rules and then $context, and do what the rules say for the chair."
+  claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q -n %q %q' \
+    "$cwd" "$claude_env" "$(claude_settings)" "$name" "$prompt")
+  ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
+
+  "$ctl" session restart --target "$sid" --window "$win" --pane-id "$right" \
+    --command "$codex_line" >/dev/null || { close_session "$sid"; die "cannot start codex"; }
+  "$ctl" session restart --target "$sid" --window "$win" --pane-id "$left" \
+    --command "$claude_line" >/dev/null || { close_session "$sid"; die "cannot start claude"; }
+
+  # A restart reply proves only that a shell exists. Wait until both programs
+  # run and Codex has registered for mail.
+  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg recv=''
+  while ((SECONDS < deadline)); do
+    sleep "$poll"
+    n=$(node "$sid")
+    [[ -n $n ]] || die "session $sid closed during start"
+    fg=$(jq -r '.foreground // [] | join(" ")' <<<"$n")
+    sfg=$(jq -r '.splitForeground // [] | join(" ")' <<<"$n")
+    recv=$(AGTERM_SESSION_ID=$sid AGTERM_PANE_ID=$left AGTERM_PANE=left \
+      "$mailbox" status 2>/dev/null | jq -r '.receiver // empty' 2>/dev/null || true)
+    if [[ $fg == *claude* && $sfg == *codex* && $recv == codex ]]; then
+      jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" \
+        '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, link: ("agterm://session/" + $s)}'
+      return 0
+    fi
+  done
+  {
+    echo "council: handshake failed (claude: '$fg', codex: '$sfg', receiver: '$recv')."
+    echo "The panes showed:"
+    "$ctl" session text --target "$sid" --window "$win" --pane left | grep -v '^[[:space:]]*$' | tail -15 || true
+    echo '---'
+    "$ctl" session text --target "$sid" --window "$win" --pane right | grep -v '^[[:space:]]*$' | tail -15 || true
+  } >&2
+  close_session "$sid"
+  exit 1
+}
+
+send() {
+  local sid='' pane='' context=''
+  while (($#)); do
+    case $1 in
+      --session) sid=$2 ;;
+      --pane) pane=$2 ;;
+      --context) context=$2 ;;
+      *) die "send: unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [[ -n $sid && -n $pane && -f $context ]] || die "send: need --session, --pane and --context FILE"
+  [[ -n $(node "$sid") ]] || exit 2
+  save_guard "$(jq -r '.cwd' <<<"$(node "$sid")")" "$context"
+  "$ctl" msg send --to "$sid:$pane" \
+    "opsx-flow driver: a new batch for the council. Read $context and run a new round by $rules."
+}
+
+wait_decision() {
+  local sid='' context='' decision='' timeout=2700
+  while (($#)); do
+    case $1 in
+      --session) sid=$2 ;;
+      --context) context=$2 ;;
+      --decision) decision=$2 ;;
+      --timeout) timeout=$2 ;;
+      *) die "wait: unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [[ -n $sid && -n $decision && -f $context.guard ]] ||
+    die "wait: need --session, --decision FILE and the --context FILE that was handed over"
+  local deadline=$((SECONDS + timeout)) repo screen last_screen='' changed=$SECONDS
+  local stall=${COUNCIL_STALL:-240}
+  repo=$(head -1 "$context.guard")
+  while ((SECONDS < deadline)); do
+    # The end marker shows that the chair finished writing the file.
+    if [[ -f $decision ]] && grep -q 'council: end' <<<"$(tail -n 3 "$decision")"; then
+      [[ $(fingerprint "$repo") == "$(tail -n +2 "$context.guard")" ]] && exit 0
+      echo "council: the head commit or the worktree of $repo changed during the council" >&2
+      exit 3
+    fi
+    [[ -n $(node "$sid") ]] || exit 2
+    # A working agent redraws its pane all the time. Two still panes and no
+    # decision mean that the council stopped, so do not wait out the timeout.
+    screen=$({
+      "$ctl" session text --target "$sid" --pane left
+      "$ctl" session text --target "$sid" --pane right
+    } 2>/dev/null | shasum)
+    if [[ $screen != "$last_screen" ]]; then
+      last_screen=$screen
+      changed=$SECONDS
+    elif ((SECONDS - changed >= stall)); then
+      echo "council: no activity in either pane for ${stall}s and no decision file" >&2
+      exit 4
+    fi
+    sleep "$poll"
+  done
+  exit 124
+}
+
+close_session() {
+  "$ctl" session close --target "$1" >/dev/null 2>&1 || true
+}
+
+close() {
+  [[ ${1:-} == --session && -n ${2:-} ]] || die "close: need --session SID"
+  close_session "$2"
+}
+
+cmd=${1:-}
+shift || true
+case $cmd in
+  check) check ;;
+  settings) claude_settings ;;
+  start) start "$@" ;;
+  send) send "$@" ;;
+  wait) wait_decision "$@" ;;
+  close) close "$@" ;;
+  *) die "usage: council.sh check|start|send|wait|close|settings ..." ;;
+esac
