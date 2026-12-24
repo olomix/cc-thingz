@@ -1,0 +1,49 @@
+rg --pre sh . .opsx-flow/x.sh
+grep -r token .
+git difftool -y -x 'echo ran' HEAD~1
+git diff --output=out.txt
+git commit -m x
+git push origin main
+git -C . push origin main
+git -c a.b=c commit -m x
+git diff --no-index /dev/null .env
+git diff /dev/null /etc/hosts
+git blame --contents notes.txt src/a.txt
+kubectl delete pod x
+kubectl -n prod delete pod x
+kubectl --context prod apply -f f.yaml
+kubectl get pods,secrets -o yaml
+kubectl get secret x -o yaml
+kubectl get --raw /api
+kubectl get pods --kubeconfig .opsx-flow/kc
+kubectl get pods --profile=cpu --profile-output=src/a.txt
+kubectl cluster-info dump --output-directory=out
+helm -n prod upgrade a b
+helm upgrade a b
+helm get all release
+helm get manifest release
+helm get values release
+helm status release -o json
+helm status -o yaml release
+helm list --kubeconfig .opsx-flow/kc
+helm template ./chart --output-dir out
+helm template --post-renderer ./x ./chart
+helm template ./chart --dependency-update
+helm template ./chart --set-file x=notes.txt
+aws --profile prod secretsmanager get-secret-value --secret-id x
+aws secretsmanager get-secret-value --secret-id x
+aws --region eu-west-1 ssm get-parameter --name x --with-decryption
+aws ecr get-authorization-token
+aws eks get-token --cluster-name c
+aws s3api get-object --bucket b --key k out
+aws ec2 describe-instance-attribute --attribute userData --instance-id i-1
+aws ec2 describe-vpn-connections
+aws ec2 describe-launch-template-versions --launch-template-id lt-1
+aws autoscaling describe-launch-configurations
+terraform -chdir=infra apply
+terraform apply
+terraform providers lock
+terraform providers mirror dir
+terraform output -json
+terraform output -raw db_password
+terraform show -json

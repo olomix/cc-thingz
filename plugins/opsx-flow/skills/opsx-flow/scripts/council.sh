@@ -50,10 +50,12 @@ save_guard() {
   { echo "$1"; fingerprint "$1"; } >"$2.guard"
 }
 
-# The chair can write only in .opsx-flow. Everything it is not allowed is
-# refused without a prompt: nobody watches these panes. Allow rules from the
-# user's own Claude Code settings still apply, so the deny list also names
-# the usual state changes: a deny wins over every allow.
+# The chair can write only in .opsx-flow. What needs approval is refused
+# without a prompt: nobody watches these panes. Claude Code's built-in
+# read-only commands (cat, grep, find) run without a rule, and allow rules
+# from the user's own settings still apply, so the deny list names grep,
+# which reads past the Read denies, and the usual state changes, also
+# behind a leading option (`git -C . push`): a deny wins over every allow.
 claude_settings() {
   # The list the skill ships, then the user's own, which stays out of the
   # skill's repository.
@@ -69,7 +71,9 @@ claude_settings() {
     "Bash(git blame *)", "Bash(ls)", "Bash(ls *)",
     "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
   ] + ($lines | map(select(startswith("!") | not)))), deny: ([
-    "Bash(git * --output*)", "Bash(git difftool*)", "Bash(rg *)",
+    "Bash(git * --output*)", "Bash(git difftool*)", "Bash(rg *)", "Bash(grep *)",
+    "Bash(git -*)", "Bash(kubectl -*)", "Bash(helm -*)", "Bash(terraform -*)",
+    "Bash(git *--no-index*)", "Bash(git *--contents*)", "Bash(git diff */dev/null*)",
     "Bash(git commit*)", "Bash(git push*)", "Bash(git reset*)", "Bash(git checkout*)",
     "Bash(git switch*)", "Bash(git restore*)", "Bash(git merge*)", "Bash(git rebase*)",
     "Bash(git add*)", "Bash(git rm*)", "Bash(git mv*)", "Bash(git stash*)",
@@ -82,7 +86,7 @@ claude_settings() {
     "Bash(helm rollback*)", "Bash(terraform apply*)", "Bash(terraform destroy*)",
     "Bash(terraform import*)",
     "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.kube/**)", "Read(~/.gnupg/**)",
-    "Read(**/.env*)", "Read(**/*.tfstate*)", "Read(**/*.tfvars)"
+    "Read(//**/.env*)", "Read(//**/*.tfstate*)", "Read(//**/*.tfvars)"
   ] + ($lines | map(select(startswith("!")) | .[1:])))}}'
 }
 

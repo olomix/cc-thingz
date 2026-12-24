@@ -121,9 +121,14 @@ rule_matches() {
   [[ $2 == $1 ]] || { [[ $1 == *' *' ]] && [[ $2 == "${1% \*}" ]]; }
 }
 
-# verdict <settings json> <command> : allow or refuse, as dontAsk decides.
+# verdict <settings json> <command> : allow or refuse, as dontAsk decides
+# from the Bash rules. Claude Code's built-in read-only commands need no
+# allow rule.
 verdict() {
   local rule allowed=refuse
+  case ${2%% *} in
+    ls | cat | head | tail | grep | find | diff | wc) allowed=allow ;;
+  esac
   while IFS= read -r rule; do
     if rule_matches "$rule" "$2"; then
       echo refuse
@@ -194,12 +199,12 @@ test_settings() {
     "$(jq '[.permissions.allow[] | select(startswith("Edit") or startswith("Write"))] | length' <<<"$json")"
   assert "the web tools are allowed" \
     jq_ok '.permissions.allow | index("WebSearch") and index("WebFetch")' <<<"$json"
-  assert "the shipped list allows kubectl get" \
-    jq_ok '.permissions.allow | index("Bash(kubectl get *)")' <<<"$json"
+  assert "the shipped list allows no infrastructure command" \
+    jq_ok '.permissions.allow | all(test("kubectl|helm|aws|terraform") | not)' <<<"$json"
   assert "the shipped list denies reading secrets" \
     jq_ok '.permissions.deny | index("Bash(kubectl *secret*)")' <<<"$json"
   assert "credential files are not readable" \
-    jq_ok '.permissions.deny | index("Read(~/.aws/**)") and index("Read(**/.env*)")' <<<"$json"
+    jq_ok '.permissions.deny | index("Read(~/.aws/**)") and index("Read(//**/.env*)")' <<<"$json"
   assert "no rule keeps its ! marker" \
     jq_ok '[.permissions.allow[], .permissions.deny[]] | all(startswith("!") | not)' <<<"$json"
   local cmd
@@ -209,6 +214,16 @@ test_settings() {
   while IFS= read -r cmd; do
     assert_eq "refused: $cmd" "refuse" "$(verdict "$json" "$cmd")"
   done <"$SCRIPT_DIR/fixtures/council-commands-refused.txt"
+
+  # The deny rules must hold when the user's own list allows the whole tool.
+  printf 'Bash(%s *)\n' git kubectl helm aws terraform rg grep >"$COUNCIL_ALLOW_FILE"
+  json="$("$COUNCIL" settings)"
+  while IFS= read -r cmd; do
+    assert_eq "allowed by the user's rule: $cmd" "allow" "$(verdict "$json" "$cmd")"
+  done <"$SCRIPT_DIR/fixtures/council-commands-optin-allowed.txt"
+  while IFS= read -r cmd; do
+    assert_eq "denied over the user's rule: $cmd" "refuse" "$(verdict "$json" "$cmd")"
+  done <"$SCRIPT_DIR/fixtures/council-commands-denied.txt"
 
   printf '# mine\nBash(gcloud compute instances list*)\n  !Bash(gcloud secrets *)  \n\n' \
     >"$COUNCIL_ALLOW_FILE"
@@ -252,7 +267,7 @@ test_start() {
   assert "Codex has no command network by default" \
     contains "sandbox_workspace_write.network_access=false" "$codex"
   assert "Codex gets no writable root from the user's config" \
-    contains "sandbox_workspace_write.writable_roots=" "$codex"
+    contains 'sandbox_workspace_write.writable_roots=\[\]' "$codex"
   assert "Codex is pointed at the rules" contains "council-rules.md" "$codex"
   assert "Codex is pointed at the context" contains "$CONTEXT" "$codex"
   assert "the chair runs in the repository" contains "cd $REPO &&" "$claude"

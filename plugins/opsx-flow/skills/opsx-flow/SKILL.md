@@ -179,9 +179,10 @@ Asking the user), and name the reason once, in the report.
 The members only research and decide. `council.sh` starts them read-only:
 the chair can write in `.opsx-flow/` only, Codex in `.opsx-flow/` and in
 temp folders, they can search and read the web, and what they are not
-allowed is refused without a prompt. The chair can also run the read-only
-infrastructure commands in `council-allow.txt` beside this file
-(`kubectl get`, `aws ec2 describe-*`, `terraform show` and the like).
+allowed is refused without a prompt. The chair runs no `kubectl`, `helm`,
+`aws` or `terraform` command unless the user allowed it in their own
+list; `council-allow.txt` beside this file ships only deny rules and
+examples.
 The allow rules in the user's own Claude Code settings still apply to the
 chair; `council.sh` denies the usual state changes (`git commit`,
 `git push`, `kubectl apply` and the like) on top of them, and that list

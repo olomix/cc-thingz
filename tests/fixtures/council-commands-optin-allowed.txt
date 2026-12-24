@@ -1,0 +1,11 @@
+git diff 1234abc..HEAD -- src
+kubectl get pods -n prod -o wide
+kubectl describe deployment api
+helm list -n prod
+helm status my-operator
+helm template ./chart -f values.yaml
+aws ec2 describe-instances --region eu-west-1
+aws iam list-roles
+terraform output
+terraform show plan.out
+terraform state list

@@ -1,80 +1,49 @@
 # Extra commands the Claude member of the council may run, one Claude Code
 # permission rule per line. A line that starts with "!" is a deny rule and
-# wins over every allow rule. Keep this list to commands that only read.
-# Codex gets no network for commands unless COUNCIL_CODEX_NETWORK=1: its
-# sandbox cannot tell `kubectl get` from `kubectl delete`.
+# wins over every allow rule.
 #
-# A "*" matches any text, spaces too, so name the subcommand right after
-# the tool and never put a "*" before it: `aws * list-*` also allows
-# `aws iam delete-role --role-name list-reader`. A rule with no space
-# before its last "*" is a prefix match: `terraform providers*` also allows
-# `terraform providers lock`. Global options (`--profile`, `--context`) go
-# after the subcommand, or the command is refused.
-
-Bash(kubectl get *)
-Bash(kubectl describe *)
-Bash(kubectl logs *)
-Bash(kubectl top *)
-Bash(kubectl explain *)
-Bash(kubectl api-resources)
-Bash(kubectl api-resources *)
-Bash(kubectl api-versions)
-Bash(kubectl version)
-Bash(kubectl version *)
-Bash(kubectl cluster-info)
-Bash(kubectl auth can-i *)
-Bash(kubectl config view)
-Bash(kubectl config current-context)
-Bash(kubectl config get-contexts)
-Bash(kubectl diff *)
-Bash(helm list)
-Bash(helm list *)
-Bash(helm status *)
-Bash(helm get notes *)
-Bash(helm get metadata *)
-Bash(helm history *)
-Bash(helm template *)
-Bash(aws sts get-caller-identity)
-Bash(aws sts get-caller-identity *)
-Bash(aws s3 ls)
-Bash(aws s3 ls *)
-Bash(aws s3api list-*)
-Bash(aws s3api get-bucket-*)
-Bash(aws ec2 describe-*)
-Bash(aws eks describe-*)
-Bash(aws eks list-*)
-Bash(aws ecs list-*)
-Bash(aws ecs describe-clusters *)
-Bash(aws ecs describe-services *)
-Bash(aws ecs describe-tasks *)
-Bash(aws rds describe-*)
-Bash(aws elbv2 describe-*)
-Bash(aws autoscaling describe-*)
-Bash(aws cloudformation describe-*)
-Bash(aws cloudformation list-*)
-Bash(aws cloudwatch describe-*)
-Bash(aws logs describe-*)
-Bash(aws iam list-*)
-Bash(aws iam get-*)
-Bash(aws route53 list-*)
-Bash(aws route53 get-*)
-Bash(terraform show)
-Bash(terraform show *)
-Bash(terraform output)
-Bash(terraform state list)
-Bash(terraform state list *)
-Bash(terraform state show *)
-Bash(terraform providers)
-Bash(terraform version)
+# This shipped list allows nothing: a rule that looks read-only can still
+# run a program, write a file or print a secret through an option, and no
+# deny list catches every option. Put the commands you trust in your own
+# list (see the README for its path). Codex gets no network for commands
+# unless COUNCIL_CODEX_NETWORK=1: its sandbox cannot tell `kubectl get`
+# from `kubectl delete`.
+#
+# How to write a rule:
+# - A "*" matches any text, spaces too. Name the subcommand right after the
+#   tool and never put a "*" before it: `aws * list-*` also allows
+#   `aws iam delete-role --role-name list-reader`.
+# - A rule with no space before its last "*" is a prefix match:
+#   `terraform providers*` also allows `terraform providers lock`.
+# - `council.sh` refuses an option before the subcommand for git, kubectl,
+#   helm and terraform (`kubectl -n prod get pods`): write it after.
+# - Prefer one operation per rule to a wildcard over a family:
+#   `aws ec2 describe-*` also prints VPN keys and instance user data.
+#
+# Examples, each with a risk the deny rules below do not fully remove:
+#   Bash(kubectl get *)             prints env values of pods with -o yaml
+#   Bash(kubectl describe *)
+#   Bash(kubectl logs *)            logs can hold secrets
+#   Bash(helm list *)
+#   Bash(helm history *)
+#   Bash(helm template *)           -f and --set-file read any file
+#   Bash(aws sts get-caller-identity)
+#   Bash(aws ec2 describe-instances *)
+#   Bash(aws iam list-roles *)
+#   Bash(terraform show)
+#   Bash(terraform output)          a named output prints a sensitive value
+#   Bash(terraform state list)
 
 # Secret values stay out of the members' context and the decision files.
-# These also guard the rules a user adds to their own list.
 !Bash(kubectl *secret*)
 !Bash(kubectl * --raw*)
 !Bash(helm get values*)
 !Bash(helm get all*)
 !Bash(helm get manifest*)
 !Bash(helm get hooks*)
+!Bash(helm status -o*)
+!Bash(helm status * -o*)
+!Bash(helm status *--output*)
 !Bash(aws *get-secret-value*)
 !Bash(aws *get-parameter*)
 !Bash(aws *get-login-password*)
@@ -84,10 +53,25 @@ Bash(terraform version)
 !Bash(aws *get-token*)
 !Bash(aws *get-role-credentials*)
 !Bash(aws *get-object*)
-!Bash(aws ec2 describe-instance-attribute*)
+!Bash(aws *describe-instance-attribute*)
+!Bash(aws *describe-vpn-connections*)
+!Bash(aws *describe-launch-template-versions*)
+!Bash(aws *describe-launch-configurations*)
 !Bash(aws kms *)
 !Bash(terraform show *-json*)
+!Bash(terraform output *-json*)
+!Bash(terraform output *-raw*)
 
 # A read command with one of these options writes files or runs a program.
+# A kubeconfig can name a program that the client runs for credentials.
+!Bash(kubectl *--kubeconfig*)
+!Bash(kubectl *--kuberc*)
+!Bash(kubectl *--profile*)
+!Bash(kubectl cluster-info dump*)
+!Bash(helm *--kubeconfig*)
 !Bash(helm template *--output-dir*)
 !Bash(helm template *--post-renderer*)
+!Bash(helm template *--dependency-update*)
+!Bash(helm template *--set-file*)
+!Bash(terraform providers lock*)
+!Bash(terraform providers mirror*)

@@ -322,7 +322,9 @@ The council members only research:
   script denies the usual state changes (`git commit`, `git push`,
   `kubectl apply` and the like) and reads of credential files on top of
   them, but that list cannot be complete: a broad rule of yours, such as
-  a bare `Edit` or `Bash(terraform *)`, also holds for the council.
+  a bare `Edit` or `Bash(terraform *)`, also holds for the council. The
+  credential denies cover Claude Code's file tools and are best effort
+  for shell commands.
 - Codex runs in the `workspace-write` sandbox rooted in `.opsx-flow/`, with
   web search and no network for commands. The script passes both sandbox
   values itself, so `network_access` and `writable_roots` in your Codex
@@ -332,9 +334,12 @@ The council members only research:
   pane mail only with `network_access = true`.
 - `council.sh wait` compares the head commit and the worktree before and
   after, and refuses a decision when they differ.
-- `skills/opsx-flow/council-allow.txt` adds read-only `kubectl`, `helm`,
-  `aws` and `terraform` commands for the Claude member, and denies the
-  ones that print secrets. Your own rules go into
+- The Claude member runs no `kubectl`, `helm`, `aws` or `terraform`
+  command by default: an option can turn a read into a write, a program
+  run or a printed secret, and no deny list catches each one.
+  `skills/opsx-flow/council-allow.txt` holds example rules, how to write
+  a narrow one, and deny rules for the known cases, which also guard the
+  rules you add. Your own rules go into
   `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
   `!` in front for a deny rule. The report lists the commands the members
   were refused, with the rule line that would allow each.
