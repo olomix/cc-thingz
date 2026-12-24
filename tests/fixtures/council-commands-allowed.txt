@@ -7,3 +7,7 @@ ls -la src
 cat README.md
 mailbox-chat.py say --stdin
 openspec list
+git describe --tags
+grep -rn holdsKey src
+rg -n holdsKey src
+find src -name a.txt

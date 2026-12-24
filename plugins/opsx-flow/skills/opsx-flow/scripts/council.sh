@@ -3,7 +3,7 @@
 # that decide non-obvious findings together. See SKILL.md, "Council".
 #
 #   council.sh check
-#   council.sh start --cwd DIR --name NAME --context FILE
+#   council.sh start --cwd DIR --name NAME --context FILE [--add-dir DIR]...
 #   council.sh send  --session SID --pane PANE_ID --context FILE
 #   council.sh wait  --session SID --context FILE --decision FILE [--timeout SECONDS]
 #   council.sh close --session SID
@@ -52,10 +52,12 @@ save_guard() {
 
 # The chair can write only in .opsx-flow. What needs approval is refused
 # without a prompt: nobody watches these panes. Claude Code's built-in
-# read-only commands (cat, grep, find) run without a rule, and allow rules
-# from the user's own settings still apply, so the deny list names grep,
-# which reads past the Read denies, and the usual state changes, also
-# behind a leading option (`git -C . push`): a deny wins over every allow.
+# read-only commands (cat, grep, find) run without a rule inside its
+# working directories; they are the chair's only search, this Claude Code
+# has no Grep tool. Allow rules from the user's own settings still apply,
+# so the deny list names the rg options that run a program and the usual
+# state changes, also behind a leading option (`git -C . push`): a deny
+# wins over every allow.
 claude_settings() {
   # The list the skill ships, then the user's own, which stays out of the
   # skill's repository.
@@ -68,10 +70,12 @@ claude_settings() {
     "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "Edit(./.opsx-flow/**)",
     "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
     "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git show *)",
-    "Bash(git blame *)", "Bash(ls)", "Bash(ls *)",
+    "Bash(git blame *)", "Bash(git describe *)", "Bash(ls)", "Bash(ls *)",
     "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
   ] + ($lines | map(select(startswith("!") | not)))), deny: ([
-    "Bash(git * --output*)", "Bash(git difftool*)", "Bash(rg *)", "Bash(grep *)",
+    "Bash(git * --output*)", "Bash(git difftool*)",
+    "Bash(rg --pre*)", "Bash(rg * --pre*)", "Bash(rg --hostname-bin*)",
+    "Bash(rg * --hostname-bin*)",
     "Bash(git -*)", "Bash(kubectl -*)", "Bash(helm -*)", "Bash(terraform -*)",
     "Bash(git *--no-index*)", "Bash(git *--contents*)", "Bash(git diff */dev/null*)",
     "Bash(git commit*)", "Bash(git push*)", "Bash(git reset*)", "Bash(git checkout*)",
@@ -124,12 +128,18 @@ abandon_start() {
 }
 
 start() {
-  local cwd='' name='council' context=''
+  local cwd='' name='council' context='' add_dirs=''
   while (($#)); do
     case $1 in
       --cwd) cwd=$2 ;;
       --name) name=$2 ;;
       --context) context=$2 ;;
+      # Another checkout the questions are about: outside its working
+      # directories the chair may only use the Read tool.
+      --add-dir)
+        [[ -d ${2:-} ]] || die "start: --add-dir ${2:-} is not a directory"
+        add_dirs+=$(printf -- '--add-dir %q ' "$2")
+        ;;
       *) die "start: unknown option $1" ;;
     esac
     shift 2
@@ -169,8 +179,9 @@ start() {
   codex_line=$(printf 'cd %q && %scommand codex --no-daemon %s-c model_reasoning_effort=high -s workspace-write -a never -c sandbox_workspace_write.network_access=%s -c %q --search %q' \
     "$scratch" "$codex_env" "$model_arg" "$codex_net" 'sandbox_workspace_write.writable_roots=[]' "$prompt")
   prompt="You are the Claude member (the chair) of an opsx-flow council. Read $rules and then $context, and do what the rules say for the chair."
-  claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q -n %q %q' \
-    "$cwd" "$claude_env" "$settings_file" "$name" "$prompt")
+  # --add-dir takes every word up to the next option, so -n must follow it.
+  claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q %s-n %q %q' \
+    "$cwd" "$claude_env" "$settings_file" "$add_dirs" "$name" "$prompt")
   ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
 
   council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \

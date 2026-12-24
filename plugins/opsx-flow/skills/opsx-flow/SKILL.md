@@ -213,6 +213,9 @@ task and the troubles in "Keep going" stay with the user.
    from them: a council that answers late must not be taken for the new one.
 2. **Hand it over.** First batch of the run:
    `council.sh start --cwd <repo root> --name "council <change>" --context <absolute path>`.
+   When a question is about code in another checkout, add
+   `--add-dir <its absolute path>` for each one: outside the repo and
+   these folders the chair can read single files and cannot search.
    It prints the session and pane ids; record them in the brief. Later
    batches reuse that session, so the members keep their context:
    `council.sh send --session <id> --pane <claudePane> --context <absolute path>`.
@@ -328,15 +331,17 @@ once: member | command | what it was for | the rule line to add. Write the
 rule line ready to paste into `~/.config/opsx-flow/council-allow.txt`, as narrow as the
 command allows (`Bash(gcloud compute instances list*)`, not
 `Bash(gcloud *)`), and write "do not add" with the reason for a command
-that can change state or print a secret. `council.sh` always refuses
-shell `grep` and `rg`, and a `git`, `kubectl`, `helm` or `terraform`
-command with an option before the subcommand; no allow rule changes
+that can change state or print a secret. `council.sh` always refuses a
+`git`, `kubectl`, `helm` or `terraform` command with an option before
+the subcommand, and `rg` with `--pre` or `--hostname-bin`; no allow rule changes
 that. For such a command give the rule for its rewritten form, with the
 same options and no wildcard that the command did not need
 (`Bash(kubectl get pods -n prod)` for `kubectl -n prod get pods`). Write
-"no rule can allow it" for `grep` and `rg`, and for a command whose
+"no rule can allow it" for those `rg` options, and for a command whose
 leading option is not valid after the subcommand (`terraform -chdir=…`,
-`git -C …`). For a Codex command say that
+`git -C …`). For a read that was refused only because its path is in
+another checkout, write no rule: say that the next run needs
+`--add-dir` for that folder. For a Codex command say that
 Codex needs `COUNCIL_CODEX_NETWORK=1`, or that the chair can run it once
 the rule exists.
 Then state the change, branch, head commit, the start commit for undo, the

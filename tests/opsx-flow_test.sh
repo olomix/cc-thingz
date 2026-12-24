@@ -127,7 +127,7 @@ rule_matches() {
 verdict() {
   local rule allowed=refuse
   case ${2%% *} in
-    ls | cat | head | tail | grep | find | diff | wc) allowed=allow ;;
+    ls | cat | head | tail | grep | rg | find | diff | wc) allowed=allow ;;
   esac
   while IFS= read -r rule; do
     if rule_matches "$rule" "$2"; then
@@ -279,6 +279,7 @@ test_start() {
     jq_ok '.permissions.deny | index("Bash(git push*)")' \
     "$(find "$XDG_CACHE_HOME" -name 'council-settings.*')"
   assert "the chair gets the model and high effort" contains "--model fable --effort high" "$claude"
+  assert "no extra folder is added by default" lacks "--add-dir" "$claude"
   assert "the chair keeps the driver's profile" contains "CLAUDE_CONFIG_DIR=/cfg/my\\ profile" "$claude"
   assert "the guard file is written" test -f "$CONTEXT.guard"
   assert_eq "the guard records the repository" "$REPO" "$(head -1 "$CONTEXT.guard")"
@@ -290,6 +291,19 @@ test_start() {
   assert "the network switch opens Codex's command network" \
     contains "sandbox_workspace_write.network_access=true" "$codex"
   assert "the model override is used" contains "-m gpt-x " "$codex"
+  rm -rf "$SANDBOX"
+
+  make_sandbox
+  mkdir -p "$SANDBOX/other one" "$SANDBOX/two"
+  "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" \
+    --add-dir "$SANDBOX/other one" --add-dir "$SANDBOX/two" >/dev/null
+  assert "the chair gets each extra folder" contains \
+    "--add-dir $SANDBOX/other\\ one --add-dir $SANDBOX/two -n " "$(restart_line NEW-2-L)"
+  assert "Codex needs no extra folder" lacks "--add-dir" "$(restart_line NEW-2-R)"
+  : >"$FAKE_AGTERM_DIR/calls"
+  assert_eq "start refuses an extra folder that does not exist" "1" \
+    "$(status_of "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" --add-dir "$SANDBOX/none")"
+  assert "that start opens no session" lacks "session new" "$(calls)"
   assert "no profile is set when the driver has none" lacks "CLAUDE_CONFIG_DIR" "$(restart_line NEW-2-L)"
   rm -rf "$SANDBOX"
 }
