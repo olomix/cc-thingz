@@ -35,3 +35,6 @@ terraform apply
 rg --pre=./x pattern
 rg --hostname-bin ./x pattern
 rg pattern --hostname-bin ./x
+rg pattern '--pre=./x' .
+rg '--pre=./x' pattern
+rg pattern '--hostname-bin=./x'

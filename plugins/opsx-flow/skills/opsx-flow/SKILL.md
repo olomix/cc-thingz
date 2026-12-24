@@ -218,10 +218,16 @@ task and the troubles in "Keep going" stay with the user.
    When a question is about code in another checkout, add
    `--add-dir <its absolute path>` for each one: outside the repo and
    these folders the chair can read single files and cannot search.
+   Claude Code must already trust each such folder (the user started
+   `claude` there before); `start` fails when the chair waits at a
+   trust prompt.
    It prints the session and pane ids; record them in the brief. Later
    batches reuse that session, so the members keep their context:
    `council.sh send --session <id> --pane <claudePane> --context <absolute path>`.
    Exit 2 from `send` means the session is closed: `start` a new one.
+   `send` cannot add a folder: when a later batch needs a checkout the
+   session was not started with, close the session and `start` a new
+   council with every `--add-dir` the run needs.
 3. **Wait** with
    `council.sh wait --session <id> --context <absolute path> --decision <absolute path>`
    as a background Bash command. The script's own timeout is 45 minutes,
@@ -261,6 +267,7 @@ itself.
 |---|---|
 | `start` exits 5 | No council can run here: ask the user, as after a failed `check` |
 | `start` exits 1 (it prints why and what the panes showed, and closes the session) | Write the batch again as a new attempt and run `start` once more |
+| `start` exits 1 and names a trust prompt | Run `start` again without the `--add-dir` folders, and name the untrusted folder in the report: the user must start `claude` there once |
 | `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it |
 | `wait` exits 3 (the head commit or the worktree changed during the council) | Stop. Close the session, show the user `git status --short` and `git log -3 --oneline`, and ask what to do; apply no decision of that batch |
 | The second attempt fails too | Ask the user this batch's questions (see Asking the user) and say why the council did not run |
@@ -319,8 +326,10 @@ every round. Pass it as a flag, never through a config file under
 A round can now take up to 90 minutes for the reviewers, plus synthesis
 and verification. Launch it as a background Bash command with `timeout`
 set to the largest value the tool allows. If the tool stops the launcher
-first, the review in the overlay goes on: read the round's `findings.json` when it
-exists, as revmux's skill says, and do not start the round again.
+first, the review in the overlay goes on: read the round's
+`findings.json` when it exists, as revmux's skill says, and do not start
+the round again while that review runs. Then treat the result as usual:
+a degraded round is run again (see Keep going).
 
 ## Keep going
 

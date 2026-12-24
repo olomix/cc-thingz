@@ -193,10 +193,10 @@ test_check() {
 test_settings() {
   make_sandbox
   local json
-  json="$("$COUNCIL" settings)"
+  json="$("$COUNCIL" settings "$REPO")"
   assert "settings are valid JSON" jq empty <<<"$json"
-  assert "the chair may write only the scratch folder" \
-    jq_ok '.permissions.allow | index("Edit(./.opsx-flow/**)")' <<<"$json"
+  assert "the chair may write only the repository's scratch folder" \
+    contains "\"Edit(/$(cd "$REPO" && pwd -P)/.opsx-flow/**)\"" "$json"
   assert_eq "no other edit rule is allowed" "1" \
     "$(jq '[.permissions.allow[] | select(startswith("Edit") or startswith("Write"))] | length' <<<"$json")"
   assert "the web tools are allowed" \
@@ -219,7 +219,7 @@ test_settings() {
 
   # The deny rules must hold when the user's own list allows the whole tool.
   printf 'Bash(%s *)\n' git kubectl helm aws terraform rg grep >"$COUNCIL_ALLOW_FILE"
-  json="$("$COUNCIL" settings)"
+  json="$("$COUNCIL" settings "$REPO")"
   while IFS= read -r cmd; do
     assert_eq "allowed by the user's rule: $cmd" "allow" "$(verdict "$json" "$cmd")"
   done <"$SCRIPT_DIR/fixtures/council-commands-optin-allowed.txt"
@@ -229,7 +229,7 @@ test_settings() {
 
   printf '# mine\nBash(gcloud compute instances list*)\n  !Bash(gcloud secrets *)  \n\n' \
     >"$COUNCIL_ALLOW_FILE"
-  json="$("$COUNCIL" settings)"
+  json="$("$COUNCIL" settings "$REPO")"
   assert "the user's own allow rule is added" \
     jq_ok '.permissions.allow | index("Bash(gcloud compute instances list*)")' <<<"$json"
   assert "the user's own deny rule is added" \
@@ -293,6 +293,7 @@ test_start() {
   assert "the network switch opens Codex's command network" \
     contains "sandbox_workspace_write.network_access=true" "$codex"
   assert "the model override is used" contains "-m gpt-x " "$codex"
+  assert "no profile is set when the driver has none" lacks "CLAUDE_CONFIG_DIR" "$(restart_line NEW-2-L)"
   rm -rf "$SANDBOX"
 
   make_sandbox
@@ -306,7 +307,6 @@ test_start() {
   assert_eq "start refuses an extra folder that does not exist" "1" \
     "$(status_of "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" --add-dir "$SANDBOX/none")"
   assert "that start opens no session" lacks "session new" "$(calls)"
-  assert "no profile is set when the driver has none" lacks "CLAUDE_CONFIG_DIR" "$(restart_line NEW-2-L)"
   rm -rf "$SANDBOX"
 }
 
@@ -331,6 +331,12 @@ test_start_failures() {
   assert_eq "start refuses a launch line that is too long" "1" \
     "$(status_of "$COUNCIL" start --cwd "$REPO" --name "$(printf 'n%.0s' {1..5000})" --context "$CONTEXT")"
   assert "a refused launch line opens no session" lacks "session new" "$(calls)"
+  echo ' Do you trust the files in this folder?' >"$FAKE_AGTERM_DIR/text-left"
+  local trust_err
+  trust_err="$("$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" 2>&1 || true)"
+  assert "start fails when the chair waits at a trust prompt" contains "trust prompt" "$trust_err"
+  assert_eq "that session is closed, too" "DRIVER" "$(open_sessions)"
+  rm "$FAKE_AGTERM_DIR/text-left"
   assert_eq "start needs an existing context file" "1" \
     "$(status_of "$COUNCIL" start --cwd "$REPO" --context "$SANDBOX/none.md")"
   rm -rf "$SANDBOX"

@@ -50,3 +50,6 @@ rg pattern --pre sh
 rg --pre=./x pattern
 rg --hostname-bin ./x pattern
 rg pattern --hostname-bin ./x
+rg pattern '--pre=./x' .
+rg '--pre=./x' pattern
+rg pattern '--hostname-bin=./x'

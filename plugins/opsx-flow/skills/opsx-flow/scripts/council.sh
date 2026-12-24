@@ -7,7 +7,7 @@
 #   council.sh send  --session SID --pane PANE_ID --context FILE
 #   council.sh wait  --session SID --context FILE --decision FILE [--timeout SECONDS]
 #   council.sh close --session SID
-#   council.sh settings        (print the chair's permission settings)
+#   council.sh settings [DIR]  (print the chair's permission settings for repo DIR)
 #
 # Exit: 0 ok, 1 failure, 2 the council session is gone, 3 a member changed
 # the worktree, 4 both members stopped without a decision, 5 no council is
@@ -58,24 +58,29 @@ save_guard() {
 # so the deny list names the rg options that run a program and the usual
 # state changes, also behind a leading option (`git -C . push`): a deny
 # wins over every allow.
+#
+# $1 is the repository. The write rule names it in full: a `./` rule
+# follows the chair's current directory, which a `cd` into an --add-dir
+# folder moves.
 claude_settings() {
+  local repo
+  repo=$(cd "$1" && pwd -P)
   # The list the skill ships, then the user's own, which stays out of the
   # skill's repository.
   local own=${COUNCIL_ALLOW_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/opsx-flow/council-allow.txt}
   local extra
   extra=$(cat "$skill_dir/council-allow.txt" 2>/dev/null || true)$'\n'$(cat "$own" 2>/dev/null || true)
-  jq -cn --arg extra "$extra" '
+  jq -cn --arg extra "$extra" --arg scratch "Edit(/$repo/.opsx-flow/**)" '
     ($extra | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0 and (startswith("#") | not)))) as $lines |
     {permissions: {allow: ([
-    "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "Edit(./.opsx-flow/**)",
+    "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", $scratch,
     "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
     "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git show *)",
     "Bash(git blame *)", "Bash(git describe *)", "Bash(ls)", "Bash(ls *)",
     "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
   ] + ($lines | map(select(startswith("!") | not)))), deny: ([
     "Bash(git * --output*)", "Bash(git difftool*)",
-    "Bash(rg --pre*)", "Bash(rg * --pre*)", "Bash(rg --hostname-bin*)",
-    "Bash(rg * --hostname-bin*)",
+    "Bash(rg *--pre*)", "Bash(rg *--hostname-bin*)",
     "Bash(git -*)", "Bash(kubectl -*)", "Bash(helm -*)", "Bash(terraform -*)",
     "Bash(git *--no-index*)", "Bash(git *--contents*)", "Bash(git diff */dev/null*)",
     "Bash(git commit*)", "Bash(git push*)", "Bash(git reset*)", "Bash(git checkout*)",
@@ -159,7 +164,7 @@ start() {
   find "$state" -name 'council-settings.*' -mtime +7 -delete 2>/dev/null || true
   settings_file=$(mktemp "$state/council-settings.XXXXXX")
   trap abandon_start EXIT
-  claude_settings >"$settings_file"
+  claude_settings "$cwd" >"$settings_file"
 
   local claude_env='' codex_env='' model model_arg='' codex_net=false
   # Off by default: with network on, nothing stops a command that changes
@@ -203,7 +208,7 @@ start() {
 
   # A restart reply proves only that a shell exists. Wait until both programs
   # run and Codex has registered for mail.
-  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg recv=''
+  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg left_text recv=''
   while ((SECONDS < deadline)); do
     sleep "$poll"
     n=$(node "$sid")
@@ -212,6 +217,12 @@ start() {
     sfg=$(jq -r '.splitForeground // [] | join(" ")' <<<"$n")
     recv=$(AGTERM_SESSION_ID=$sid AGTERM_PANE_ID=$left AGTERM_PANE=left \
       "$mailbox" status 2>/dev/null | jq -r '.receiver // empty' 2>/dev/null || true)
+    # Claude Code asks before it works in a folder it does not trust yet,
+    # and nobody is there to answer.
+    left_text=$("$ctl" session text --target "$sid" --window "$win" --pane left 2>/dev/null || true)
+    if grep -Eqi 'do you trust|trust this folder|trust the files' <<<"$left_text"; then
+      die "the chair waits at a trust prompt: start claude once in $cwd and in every --add-dir folder, or leave the folder out"
+    fi
     if [[ $fg == *claude* && $sfg == *codex* && $recv == codex ]]; then
       jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" \
         '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, link: ("agterm://session/" + $s)}'
@@ -311,7 +322,7 @@ cmd=${1:-}
 shift || true
 case $cmd in
   check) check ;;
-  settings) claude_settings ;;
+  settings) claude_settings "${1:-.}" ;;
   start) start "$@" ;;
   send) send "$@" ;;
   wait) wait_decision "$@" ;;

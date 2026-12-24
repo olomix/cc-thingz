@@ -32,7 +32,10 @@ gives the path of the decision file.
   repository and the folders the driver added for this council; outside
   them only the Read tool works. For `git` in an added folder, run
   `cd <folder>` as a command of its own and then the `git` command:
-  `cd <folder> && git log` in one command is refused. Never search in
+  `cd <folder> && git log` in one command is refused. When you have what
+  you need, run `cd <repository>` as a command of its own before anything
+  else: the later commands of the batch must read the repository, not
+  the added folder. Never search in
   credential or state files (`.env`, `*.tfstate`, `*.tfvars`, key files).
 - You are read-only. Your permissions and sandbox refuse every command
   that is not a read or a mailbox send, and every write outside these
