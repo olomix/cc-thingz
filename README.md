@@ -318,6 +318,10 @@ The council members only research:
 
 - Claude Code runs in `dontAsk` mode with an allow list: reads, web search,
   the mailbox send, read-only `git`, and writes under `.opsx-flow/` only.
+  It searches with `grep`, `rg` and `find` in the repository and in the
+  folders given to `council.sh start --add-dir`; elsewhere it can only
+  read single files. Claude Code must already trust each of those
+  folders: start `claude` there once.
   The allow rules in your own Claude Code settings still apply to it. The
   script denies the usual state changes (`git commit`, `git push`,
   `kubectl apply` and the like) and reads of credential files on top of

@@ -3,11 +3,11 @@
 # that decide non-obvious findings together. See SKILL.md, "Council".
 #
 #   council.sh check
-#   council.sh start --cwd DIR --name NAME --context FILE
+#   council.sh start --cwd DIR --name NAME --context FILE [--add-dir DIR]...
 #   council.sh send  --session SID --pane PANE_ID --context FILE
 #   council.sh wait  --session SID --context FILE --decision FILE [--timeout SECONDS]
 #   council.sh close --session SID
-#   council.sh settings        (print the chair's permission settings)
+#   council.sh settings [DIR]  (print the chair's permission settings for repo DIR)
 #
 # Exit: 0 ok, 1 failure, 2 the council session is gone, 3 a member changed
 # the worktree, 4 both members stopped without a decision, 5 no council is
@@ -52,26 +52,35 @@ save_guard() {
 
 # The chair can write only in .opsx-flow. What needs approval is refused
 # without a prompt: nobody watches these panes. Claude Code's built-in
-# read-only commands (cat, grep, find) run without a rule, and allow rules
-# from the user's own settings still apply, so the deny list names grep,
-# which reads past the Read denies, and the usual state changes, also
-# behind a leading option (`git -C . push`): a deny wins over every allow.
+# read-only commands (cat, grep, find) run without a rule inside its
+# working directories; they are the chair's only search, this Claude Code
+# has no Grep tool. Allow rules from the user's own settings still apply,
+# so the deny list names the rg options that run a program and the usual
+# state changes, also behind a leading option (`git -C . push`): a deny
+# wins over every allow.
+#
+# $1 is the repository. The write rule names it in full: a `./` rule
+# follows the chair's current directory, which a `cd` into an --add-dir
+# folder moves.
 claude_settings() {
+  local repo
+  repo=$(cd "$1" && pwd -P)
   # The list the skill ships, then the user's own, which stays out of the
   # skill's repository.
   local own=${COUNCIL_ALLOW_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/opsx-flow/council-allow.txt}
   local extra
   extra=$(cat "$skill_dir/council-allow.txt" 2>/dev/null || true)$'\n'$(cat "$own" 2>/dev/null || true)
-  jq -cn --arg extra "$extra" '
+  jq -cn --arg extra "$extra" --arg scratch "Edit(/$repo/.opsx-flow/**)" '
     ($extra | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0 and (startswith("#") | not)))) as $lines |
     {permissions: {allow: ([
-    "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "Edit(./.opsx-flow/**)",
+    "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", $scratch,
     "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
     "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git show *)",
-    "Bash(git blame *)", "Bash(ls)", "Bash(ls *)",
+    "Bash(git blame *)", "Bash(git describe *)", "Bash(ls)", "Bash(ls *)",
     "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
   ] + ($lines | map(select(startswith("!") | not)))), deny: ([
-    "Bash(git * --output*)", "Bash(git difftool*)", "Bash(rg *)", "Bash(grep *)",
+    "Bash(git * --output*)", "Bash(git difftool*)",
+    "Bash(rg *--pre*)", "Bash(rg *--hostname-bin*)",
     "Bash(git -*)", "Bash(kubectl -*)", "Bash(helm -*)", "Bash(terraform -*)",
     "Bash(git *--no-index*)", "Bash(git *--contents*)", "Bash(git diff */dev/null*)",
     "Bash(git commit*)", "Bash(git push*)", "Bash(git reset*)", "Bash(git checkout*)",
@@ -124,12 +133,18 @@ abandon_start() {
 }
 
 start() {
-  local cwd='' name='council' context=''
+  local cwd='' name='council' context='' add_dirs=''
   while (($#)); do
     case $1 in
       --cwd) cwd=$2 ;;
       --name) name=$2 ;;
       --context) context=$2 ;;
+      # Another checkout the questions are about: outside its working
+      # directories the chair may only use the Read tool.
+      --add-dir)
+        [[ -d ${2:-} ]] || die "start: --add-dir ${2:-} is not a directory"
+        add_dirs+=$(printf -- '--add-dir %q ' "$2")
+        ;;
       *) die "start: unknown option $1" ;;
     esac
     shift 2
@@ -149,7 +164,7 @@ start() {
   find "$state" -name 'council-settings.*' -mtime +7 -delete 2>/dev/null || true
   settings_file=$(mktemp "$state/council-settings.XXXXXX")
   trap abandon_start EXIT
-  claude_settings >"$settings_file"
+  claude_settings "$cwd" >"$settings_file"
 
   local claude_env='' codex_env='' model model_arg='' codex_net=false
   # Off by default: with network on, nothing stops a command that changes
@@ -169,8 +184,9 @@ start() {
   codex_line=$(printf 'cd %q && %scommand codex --no-daemon %s-c model_reasoning_effort=high -s workspace-write -a never -c sandbox_workspace_write.network_access=%s -c %q --search %q' \
     "$scratch" "$codex_env" "$model_arg" "$codex_net" 'sandbox_workspace_write.writable_roots=[]' "$prompt")
   prompt="You are the Claude member (the chair) of an opsx-flow council. Read $rules and then $context, and do what the rules say for the chair."
-  claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q -n %q %q' \
-    "$cwd" "$claude_env" "$settings_file" "$name" "$prompt")
+  # --add-dir takes every word up to the next option, so -n must follow it.
+  claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q %s-n %q %q' \
+    "$cwd" "$claude_env" "$settings_file" "$add_dirs" "$name" "$prompt")
   ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
 
   council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
@@ -192,7 +208,7 @@ start() {
 
   # A restart reply proves only that a shell exists. Wait until both programs
   # run and Codex has registered for mail.
-  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg recv=''
+  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg left_text ready=0 recv=''
   while ((SECONDS < deadline)); do
     sleep "$poll"
     n=$(node "$sid")
@@ -201,7 +217,23 @@ start() {
     sfg=$(jq -r '.splitForeground // [] | join(" ")' <<<"$n")
     recv=$(AGTERM_SESSION_ID=$sid AGTERM_PANE_ID=$left AGTERM_PANE=left \
       "$mailbox" status 2>/dev/null | jq -r '.receiver // empty' 2>/dev/null || true)
-    if [[ $fg == *claude* && $sfg == *codex* && $recv == codex ]]; then
+    # Claude Code asks before it works in a folder it does not trust yet,
+    # and nobody is there to answer.
+    left_text=$("$ctl" session text --target "$sid" --window "$win" --pane left 2>/dev/null || true)
+    if grep -Eqi 'do you trust|trust this folder|trust the files' <<<"$left_text"; then
+      {
+        echo "council: the chair's pane showed:"
+        grep -v '^[[:space:]]*$' <<<"$left_text" | tail -15
+      } >&2
+      die "the chair waits at a trust prompt: start claude once in the folder it names, or leave that folder out"
+    fi
+    if [[ $fg != *claude* || $sfg != *codex* || $recv != codex ]]; then
+      ready=0
+    elif ((!ready)); then
+      # Claude can draw the trust prompt a moment after it starts: look at
+      # the pane once more before the council counts as up.
+      ready=1
+    else
       jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" \
         '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, link: ("agterm://session/" + $s)}'
       council_sid='' settings_file=''
@@ -300,7 +332,7 @@ cmd=${1:-}
 shift || true
 case $cmd in
   check) check ;;
-  settings) claude_settings ;;
+  settings) claude_settings "${1:-.}" ;;
   start) start "$@" ;;
   send) send "$@" ;;
   wait) wait_decision "$@" ;;

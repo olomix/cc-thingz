@@ -9,3 +9,5 @@ aws iam list-roles
 terraform output
 terraform show plan.out
 terraform state list
+rg -n holdsKey src
+grep -rn holdsKey src

@@ -100,6 +100,8 @@ were changes" test below is "did that step or loop commit".
    is anything missing, contradictory, untestable or out of scope.
    Use the `expert` profile (`--profile=expert`) for every round of this
    step: the user asks for it explicitly here. It does not apply to step 10.
+   Pass `--hard-timeout=45m` to every revmux round of this step and of
+   step 10 (see Review timeout).
 4. **Triage the findings** (see Triage). Commit the fixes.
 5. If step 4 committed, go to step 3. Later rounds review the fix commit.
 6. **Apply.** Run `openspec-apply-change`. Run the tests and linters for
@@ -213,10 +215,19 @@ task and the troubles in "Keep going" stay with the user.
    from them: a council that answers late must not be taken for the new one.
 2. **Hand it over.** First batch of the run:
    `council.sh start --cwd <repo root> --name "council <change>" --context <absolute path>`.
+   When a question is about code in another checkout, add
+   `--add-dir <its absolute path>` for each one: outside the repo and
+   these folders the chair can read single files and cannot search.
+   Claude Code must already trust each such folder (the user started
+   `claude` there before); `start` fails when the chair waits at a
+   trust prompt.
    It prints the session and pane ids; record them in the brief. Later
    batches reuse that session, so the members keep their context:
    `council.sh send --session <id> --pane <claudePane> --context <absolute path>`.
    Exit 2 from `send` means the session is closed: `start` a new one.
+   `send` cannot add a folder: when a later batch needs a checkout the
+   session was not started with, close the session and `start` a new
+   council with every `--add-dir` the run needs.
 3. **Wait** with
    `council.sh wait --session <id> --context <absolute path> --decision <absolute path>`
    as a background Bash command. The script's own timeout is 45 minutes,
@@ -256,6 +267,7 @@ itself.
 |---|---|
 | `start` exits 5 | No council can run here: ask the user, as after a failed `check` |
 | `start` exits 1 (it prints why and what the panes showed, and closes the session) | Write the batch again as a new attempt and run `start` once more |
+| `start` exits 1 and names a trust prompt | It prints the chair's pane. Run `start` again without the folder that the prompt names and keep the others; name that folder in the report: the user must start `claude` there once. If the output does not show which folder it is, leave all `--add-dir` folders out and list them all in the report as possibly untrusted. If the prompt names the repository itself, ask the user this batch's questions |
 | `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it |
 | `wait` exits 3 (the head commit or the worktree changed during the council) | Stop. Close the session, show the user `git status --short` and `git log -3 --oneline`, and ask what to do; apply no decision of that batch |
 | The second attempt fails too | Ask the user this batch's questions (see Asking the user) and say why the council did not run |
@@ -300,6 +312,25 @@ its fix. Check the fix history in the brief on every triage.
 - **Second return:** the fix needs a decision. Make it a non-obvious
   question: show each fix tried and why it failed, and offer the options.
 
+## Review timeout
+
+revmux stops a reviewer after its hard timeout, 20 minutes by default,
+and starts it once more from zero. A reviewer at a high effort that reads
+sources and runs experiments is still working at that point, so both
+attempts end as "degraded: context deadline exceeded" and the round has
+one reviewer fewer. Pass `--hard-timeout=45m` on the launch command of
+every round. Pass it as a flag, never through a config file under
+`.revmux/`: a written config does not follow revmux's updates. Leave
+`--idle-timeout` at its default.
+
+A round can now take up to 90 minutes for the reviewers, plus synthesis
+and verification. Launch it as a background Bash command with `timeout`
+set to the largest value the tool allows. If the tool stops the launcher
+first, the review in the overlay goes on: read the round's
+`findings.json` when it exists, as revmux's skill says, and do not start
+the round again while that review runs. Then treat the result as usual:
+a degraded round is run again (see Keep going).
+
 ## Keep going
 
 The run is automatic. It ends at step 13; nothing else ends it unless the
@@ -328,15 +359,17 @@ once: member | command | what it was for | the rule line to add. Write the
 rule line ready to paste into `~/.config/opsx-flow/council-allow.txt`, as narrow as the
 command allows (`Bash(gcloud compute instances list*)`, not
 `Bash(gcloud *)`), and write "do not add" with the reason for a command
-that can change state or print a secret. `council.sh` always refuses
-shell `grep` and `rg`, and a `git`, `kubectl`, `helm` or `terraform`
-command with an option before the subcommand; no allow rule changes
+that can change state or print a secret. `council.sh` always refuses a
+`git`, `kubectl`, `helm` or `terraform` command with an option before
+the subcommand, and `rg` with `--pre` or `--hostname-bin`; no allow rule changes
 that. For such a command give the rule for its rewritten form, with the
 same options and no wildcard that the command did not need
 (`Bash(kubectl get pods -n prod)` for `kubectl -n prod get pods`). Write
-"no rule can allow it" for `grep` and `rg`, and for a command whose
+"no rule can allow it" for those `rg` options, and for a command whose
 leading option is not valid after the subcommand (`terraform -chdir=…`,
-`git -C …`). For a Codex command say that
+`git -C …`). For a read that was refused only because its path is in
+another checkout, write no rule: say that the next run needs
+`--add-dir` for that folder. For a Codex command say that
 Codex needs `COUNCIL_CODEX_NETWORK=1`, or that the chair can run it once
 the rule exists.
 Then state the change, branch, head commit, the start commit for undo, the

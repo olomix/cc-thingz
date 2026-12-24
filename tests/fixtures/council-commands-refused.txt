@@ -1,6 +1,5 @@
 rg --pre sh . .opsx-flow/x.sh
 rg pattern --pre sh
-grep -r token .
 git difftool -y -x 'echo ran' HEAD~1
 git diff --output=out.txt
 git commit -m x
@@ -33,3 +32,9 @@ terraform output db_password
 terraform output -json
 terraform show -json
 terraform apply
+rg --pre=./x pattern
+rg --hostname-bin ./x pattern
+rg pattern --hostname-bin ./x
+rg pattern '--pre=./x' .
+rg '--pre=./x' pattern
+rg pattern '--hostname-bin=./x'

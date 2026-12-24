@@ -28,8 +28,15 @@ gives the path of the decision file.
   with the subcommand first and the options after it
   (`kubectl get pods -n prod`, never `kubectl -n prod get pods`): a
   leading option is always refused, and no rule of the user can allow it.
-  The chair searches with the Grep tool, never with `grep` or `rg` in the
-  shell, which are refused the same way.
+  The chair searches with `grep`, `rg` and `find` in the shell, inside the
+  repository and the folders the driver added for this council; outside
+  them only the Read tool works. For `git` in an added folder, run
+  `cd <folder>` as a command of its own and then the `git` command:
+  `cd <folder> && git log` in one command is refused. When you have what
+  you need, run `cd <repository>` as a command of its own before anything
+  else: the later commands of the batch must read the repository, not
+  the added folder. Never search in
+  credential or state files (`.env`, `*.tfstate`, `*.tfvars`, key files).
 - You are read-only. Your permissions and sandbox refuse every command
   that is not a read or a mailbox send, and every write outside these
   places: the chair writes only in the repo's `.opsx-flow/` folder (the
