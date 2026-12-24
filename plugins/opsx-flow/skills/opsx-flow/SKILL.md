@@ -100,6 +100,8 @@ were changes" test below is "did that step or loop commit".
    is anything missing, contradictory, untestable or out of scope.
    Use the `expert` profile (`--profile=expert`) for every round of this
    step: the user asks for it explicitly here. It does not apply to step 10.
+   Pass `--hard-timeout=45m` to every revmux round of this step and of
+   step 10 (see Review timeout).
 4. **Triage the findings** (see Triage). Commit the fixes.
 5. If step 4 committed, go to step 3. Later rounds review the fix commit.
 6. **Apply.** Run `openspec-apply-change`. Run the tests and linters for
@@ -302,6 +304,23 @@ its fix. Check the fix history in the brief on every triage.
   new approach in the fix history.
 - **Second return:** the fix needs a decision. Make it a non-obvious
   question: show each fix tried and why it failed, and offer the options.
+
+## Review timeout
+
+revmux stops a reviewer after its hard timeout, 20 minutes by default,
+and starts it once more from zero. A reviewer at a high effort that reads
+sources and runs experiments is still working at that point, so both
+attempts end as "degraded: context deadline exceeded" and the round has
+one reviewer fewer. Pass `--hard-timeout=45m` on the launch command of
+every round. Pass it as a flag, never through a config file under
+`.revmux/`: a written config does not follow revmux's updates. Leave
+`--idle-timeout` at its default.
+
+A round can now take up to 90 minutes for the reviewers, plus synthesis
+and verification. Launch it as a background Bash command with `timeout`
+set to the largest value the tool allows. If the tool stops the launcher
+first, the review in the overlay goes on: read the round's `findings.json` when it
+exists, as revmux's skill says, and do not start the round again.
 
 ## Keep going
 

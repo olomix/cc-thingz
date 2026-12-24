@@ -161,6 +161,8 @@ test_skill() {
   assert "skill has a description" grep -q '^description:' <(frontmatter "$f")
   assert "skill reaches the script through CLAUDE_SKILL_DIR" \
     grep -qF "\${CLAUDE_SKILL_DIR}/scripts/council.sh" "$f"
+  assert "the skill raises revmux's hard timeout on the command line" \
+    grep -qF -- '--hard-timeout=45m' "$f"
   assert "the rules file is shipped" test -f "$SKILL_DIR/council-rules.md"
   assert "council.sh is executable" test -x "$COUNCIL"
   # The repository is public: no home paths in what the plugin ships.
