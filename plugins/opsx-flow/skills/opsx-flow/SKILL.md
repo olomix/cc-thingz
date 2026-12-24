@@ -267,7 +267,7 @@ itself.
 |---|---|
 | `start` exits 5 | No council can run here: ask the user, as after a failed `check` |
 | `start` exits 1 (it prints why and what the panes showed, and closes the session) | Write the batch again as a new attempt and run `start` once more |
-| `start` exits 1 and names a trust prompt | Run `start` again without the `--add-dir` folders, and name the untrusted folder in the report: the user must start `claude` there once |
+| `start` exits 1 and names a trust prompt | It prints the chair's pane. Run `start` again without the folder that the prompt names and keep the others; name that folder in the report: the user must start `claude` there once. If the output does not show which folder it is, leave all `--add-dir` folders out and list them all in the report as possibly untrusted. If the prompt names the repository itself, ask the user this batch's questions |
 | `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it |
 | `wait` exits 3 (the head commit or the worktree changed during the council) | Stop. Close the session, show the user `git status --short` and `git log -3 --oneline`, and ask what to do; apply no decision of that batch |
 | The second attempt fails too | Ask the user this batch's questions (see Asking the user) and say why the council did not run |

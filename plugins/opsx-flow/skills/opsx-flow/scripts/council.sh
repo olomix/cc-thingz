@@ -208,7 +208,7 @@ start() {
 
   # A restart reply proves only that a shell exists. Wait until both programs
   # run and Codex has registered for mail.
-  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg left_text recv=''
+  local deadline=$((SECONDS + ${COUNCIL_HANDSHAKE_TIMEOUT:-180})) fg sfg left_text ready=0 recv=''
   while ((SECONDS < deadline)); do
     sleep "$poll"
     n=$(node "$sid")
@@ -221,9 +221,19 @@ start() {
     # and nobody is there to answer.
     left_text=$("$ctl" session text --target "$sid" --window "$win" --pane left 2>/dev/null || true)
     if grep -Eqi 'do you trust|trust this folder|trust the files' <<<"$left_text"; then
-      die "the chair waits at a trust prompt: start claude once in $cwd and in every --add-dir folder, or leave the folder out"
+      {
+        echo "council: the chair's pane showed:"
+        grep -v '^[[:space:]]*$' <<<"$left_text" | tail -15
+      } >&2
+      die "the chair waits at a trust prompt: start claude once in the folder it names, or leave that folder out"
     fi
-    if [[ $fg == *claude* && $sfg == *codex* && $recv == codex ]]; then
+    if [[ $fg != *claude* || $sfg != *codex* || $recv != codex ]]; then
+      ready=0
+    elif ((!ready)); then
+      # Claude can draw the trust prompt a moment after it starts: look at
+      # the pane once more before the council counts as up.
+      ready=1
+    else
       jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" \
         '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, link: ("agterm://session/" + $s)}'
       council_sid='' settings_file=''

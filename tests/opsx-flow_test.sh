@@ -331,10 +331,11 @@ test_start_failures() {
   assert_eq "start refuses a launch line that is too long" "1" \
     "$(status_of "$COUNCIL" start --cwd "$REPO" --name "$(printf 'n%.0s' {1..5000})" --context "$CONTEXT")"
   assert "a refused launch line opens no session" lacks "session new" "$(calls)"
-  echo ' Do you trust the files in this folder?' >"$FAKE_AGTERM_DIR/text-left"
+  printf ' Do you trust the files in this folder?\n /some/checkout\n' >"$FAKE_AGTERM_DIR/text-left"
   local trust_err
   trust_err="$("$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" 2>&1 || true)"
   assert "start fails when the chair waits at a trust prompt" contains "trust prompt" "$trust_err"
+  assert "the failure shows the pane, which names the folder" contains "/some/checkout" "$trust_err"
   assert_eq "that session is closed, too" "DRIVER" "$(open_sessions)"
   rm "$FAKE_AGTERM_DIR/text-left"
   assert_eq "start needs an existing context file" "1" \
