@@ -177,11 +177,15 @@ is missing): ask the user every non-obvious question of this run (see
 Asking the user), and name the reason once, in the report.
 
 The members only research and decide. `council.sh` starts them read-only:
-they can write in `.opsx-flow/` and in temp folders and nowhere else, they
-can search and read the web, and what they are not allowed is refused
-without a prompt. The chair can also run the read-only infrastructure
-commands in `council-allow.txt` beside this file (`kubectl get`,
-`aws … describe-*`, `terraform show` and the like). The user's own
+the chair can write in `.opsx-flow/` only, Codex in `.opsx-flow/` and in
+temp folders, they can search and read the web, and what they are not
+allowed is refused without a prompt. The chair can also run the read-only
+infrastructure commands in `council-allow.txt` beside this file
+(`kubectl get`, `aws ec2 describe-*`, `terraform show` and the like).
+The allow rules in the user's own Claude Code settings still apply to the
+chair; `council.sh` denies the usual state changes (`git commit`,
+`git push`, `kubectl apply` and the like) on top of them, and that list
+cannot be complete. The user's own
 additions live in `~/.config/opsx-flow/council-allow.txt`, in the same
 format. A repo inside `~/.claude` cannot host a council: Claude
 Code refuses the chair's write there. Commit the obvious
@@ -214,8 +218,12 @@ task and the troubles in "Keep going" stay with the user.
    Exit 2 from `send` means the session is closed: `start` a new one.
 3. **Wait** with
    `council.sh wait --session <id> --context <absolute path> --decision <absolute path>`
-   as a background Bash command (the timeout is 45 minutes). Do not poll and
-   do not read the panes meanwhile.
+   as a background Bash command. The script's own timeout is 45 minutes,
+   and the Bash tool stops a background command at its `timeout`
+   parameter, 10 minutes by default: set `timeout` to 2760000, or to the
+   largest value the tool allows. If the tool stops `wait` before the
+   script exits, run the same `wait` again. Do not poll and do not read
+   the panes meanwhile.
 4. **Check the decision file**: one section for every ID of the batch, each
    ID once, each with one outcome. If something is missing: delete the
    file and check that it is gone, then say what is missing in an

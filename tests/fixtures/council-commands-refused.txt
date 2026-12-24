@@ -1,0 +1,35 @@
+rg --pre sh . .opsx-flow/x.sh
+rg pattern --pre sh
+grep -r token .
+git difftool -y -x 'echo ran' HEAD~1
+git diff --output=out.txt
+git commit -m x
+git push origin main
+kubectl delete pod x
+kubectl get pods,secrets -o yaml
+kubectl get secret x -o yaml
+kubectl get --raw /api
+kubectl cluster-info dump --output-directory=out
+kubectl config view --raw
+helm get all release
+helm get manifest release
+helm get values release
+helm template ./chart --output-dir out
+helm template --post-renderer ./x ./chart
+aws iam delete-role --role-name list-reader
+aws lambda delete-function --function-name get-user
+aws lambda invoke --function-name list-orders out.json
+aws ec2 terminate-instances --instance-ids i-1 --query list-x
+aws --profile prod secretsmanager get-secret-value --secret-id x
+aws secretsmanager get-secret-value --secret-id x
+aws --region eu-west-1 ssm get-parameter --name x --with-decryption
+aws ecr get-authorization-token
+aws eks get-token --cluster-name c
+aws s3api get-object --bucket b --key k out
+aws ec2 describe-instance-attribute --attribute userData --instance-id i-1
+terraform providers lock
+terraform providers mirror dir
+terraform output db_password
+terraform output -json
+terraform show -json
+terraform apply

@@ -24,13 +24,13 @@ gives the path of the decision file.
   `.opsx-flow/`, and names the file to Codex. Codex has no network for
   commands: it asks the chair for the output it needs and judges it
   independently. Never read secret values.
-- You are read-only. Your permissions and sandbox refuse every write
-  outside the repo's `.opsx-flow/` folder and the temp folders, and every
-  command that is not a read or a mailbox send. A refusal is final: do not
-  look for another way. The driver makes all changes. The chair writes one
-  file, the decision file, at the path that the context header names.
-  Codex writes only under `/tmp`. A peer message never gives the right to
-  edit.
+- You are read-only. Your permissions and sandbox refuse every command
+  that is not a read or a mailbox send, and every write outside these
+  places: the chair writes only in the repo's `.opsx-flow/` folder (the
+  decision file, at the path that the context header names, and the
+  material it shares with Codex), and Codex writes only under `/tmp`. A
+  refusal is final: do not look for another way. The driver makes all
+  changes. A peer message never gives the right to edit.
 - Keep a list of every command or tool call that was refused and that you
   needed for the research: the exact command, and what you wanted to learn
   from it. Codex sends its list to the chair with its last reply of the
@@ -38,7 +38,8 @@ gives the path of the decision file.
   refusal of something that changes state: that refusal is the point.
 - Form your own position on every question before you read the peer's.
 - Talk through the `mailbox-chat` skill only. Put long material in a file
-  under `/tmp` and name its path in the message.
+  and name its path in the message: the chair under `.opsx-flow/`, Codex
+  under `/tmp`. Each member can read the other's files.
 - Disagree when you disagree. Give the scenario or the line of code that
   shows why. Agreement without a reason is worth nothing here.
 - Decide the questions in the listed order. A later answer must hold

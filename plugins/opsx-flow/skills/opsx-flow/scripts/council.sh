@@ -25,6 +25,9 @@ mailbox=${MAILBOX_CHAT:-mailbox-chat.py}
 codex_bin=${CODEX_BIN:-codex}
 claude_bin=${CLAUDE_BIN:-claude}
 poll=${COUNCIL_POLL:-5}
+# Without --window agtermctl reads the frontmost window, which changes when
+# the user looks at another one.
+win=${AGTERM_WINDOW_ID:-active}
 
 die() {
   echo "council: $*" >&2
@@ -33,7 +36,7 @@ die() {
 
 # Print the tree node of session $1, or nothing when it is not open.
 node() {
-  "$ctl" tree --json | jq -c --arg s "$1" '[.. | objects | select(.id? == $s)][0] // empty'
+  "$ctl" tree --json --window "$win" | jq -c --arg s "$1" '[.. | objects | select(.id? == $s)][0] // empty'
 }
 
 # What the members must leave untouched: the head commit and the worktree
@@ -47,8 +50,10 @@ save_guard() {
   { echo "$1"; fingerprint "$1"; } >"$2.guard"
 }
 
-# The members can write only here and in temp folders. Everything they are
-# not allowed is refused without a prompt: nobody watches these panes.
+# The chair can write only in .opsx-flow. Everything it is not allowed is
+# refused without a prompt: nobody watches these panes. Allow rules from the
+# user's own Claude Code settings still apply, so the deny list also names
+# the usual state changes: a deny wins over every allow.
 claude_settings() {
   # The list the skill ships, then the user's own, which stays out of the
   # skill's repository.
@@ -60,11 +65,24 @@ claude_settings() {
     {permissions: {allow: ([
     "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "Edit(./.opsx-flow/**)",
     "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
-    "Bash(git status*)", "Bash(git log*)", "Bash(git diff*)", "Bash(git show*)",
-    "Bash(git blame*)", "Bash(ls)", "Bash(ls *)", "Bash(rg *)", "Bash(grep *)",
+    "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git show *)",
+    "Bash(git blame *)", "Bash(ls)", "Bash(ls *)",
     "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
   ] + ($lines | map(select(startswith("!") | not)))), deny: ([
-    "Bash(git * --output*)", "Bash(rg * --pre*)", "Bash(rg * --hostname-bin*)"
+    "Bash(git * --output*)", "Bash(git difftool*)", "Bash(rg *)",
+    "Bash(git commit*)", "Bash(git push*)", "Bash(git reset*)", "Bash(git checkout*)",
+    "Bash(git switch*)", "Bash(git restore*)", "Bash(git merge*)", "Bash(git rebase*)",
+    "Bash(git add*)", "Bash(git rm*)", "Bash(git mv*)", "Bash(git stash*)",
+    "Bash(git clean*)", "Bash(git apply*)", "Bash(git am *)", "Bash(git cherry-pick*)",
+    "Bash(git revert*)", "Bash(git tag*)", "Bash(git branch*)",
+    "Bash(kubectl delete*)", "Bash(kubectl apply*)", "Bash(kubectl patch*)",
+    "Bash(kubectl edit*)", "Bash(kubectl create*)", "Bash(kubectl replace*)",
+    "Bash(kubectl scale*)", "Bash(kubectl rollout*)", "Bash(kubectl exec*)",
+    "Bash(helm install*)", "Bash(helm upgrade*)", "Bash(helm uninstall*)",
+    "Bash(helm rollback*)", "Bash(terraform apply*)", "Bash(terraform destroy*)",
+    "Bash(terraform import*)",
+    "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.kube/**)", "Read(~/.gnupg/**)",
+    "Read(**/.env*)", "Read(**/*.tfstate*)", "Read(**/*.tfvars)"
   ] + ($lines | map(select(startswith("!")) | .[1:])))}}'
 }
 
@@ -93,6 +111,14 @@ check() {
   done
 }
 
+# A start that fails must leave no session and no settings file behind.
+# start clears both names when the council is up.
+council_sid='' settings_file=''
+abandon_start() {
+  [[ -z $council_sid ]] || close_session "$council_sid"
+  [[ -z $settings_file ]] || rm -f "$settings_file"
+}
+
 start() {
   local cwd='' name='council' context=''
   while (($#)); do
@@ -108,27 +134,24 @@ start() {
   [[ -d $cwd && -f $context && -f $rules ]] || die "start: need --cwd DIR and --context FILE"
   [[ -n $(node "$AGTERM_SESSION_ID") ]] || die "this session is not in agterm's tree"
 
-  local win=$AGTERM_WINDOW_ID sid
-  sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
-    --no-select --window "$win" --json | jq -r '.result.id // empty')
-  [[ -n $sid ]] || die "session new returned no id"
-  "$ctl" session split on --target "$sid" --window "$win" >/dev/null ||
-    { close_session "$sid"; die "split failed"; }
-
-  local n left right
-  n=$(node "$sid")
-  left=$(jq -r '.surfaces[] | select(.kind == "left") | .paneID' <<<"$n")
-  right=$(jq -r '.surfaces[] | select(.kind == "right") | .paneID' <<<"$n")
-  [[ -n $left && -n $right ]] || die "no pane ids for session $sid"
-
   local scratch="$cwd/.opsx-flow"
   mkdir -p "$scratch"
   save_guard "$cwd" "$context"
 
-  local claude_env='' codex_env='' model model_arg='' codex_net=''
+  # The settings go in a file that neither member can write: as an argument
+  # they would fill most of the 4096 bytes a launch line may have.
+  local state=${XDG_CACHE_HOME:-$HOME/.cache}/opsx-flow
+  mkdir -p "$state"
+  find "$state" -name 'council-settings.*' -mtime +7 -delete 2>/dev/null || true
+  settings_file=$(mktemp "$state/council-settings.XXXXXX")
+  trap abandon_start EXIT
+  claude_settings >"$settings_file"
+
+  local claude_env='' codex_env='' model model_arg='' codex_net=false
   # Off by default: with network on, nothing stops a command that changes
   # a cluster or a cloud account, and nobody is there to approve it.
-  [[ ${COUNCIL_CODEX_NETWORK:-} == 1 ]] && codex_net='-c sandbox_workspace_write.network_access=true '
+  # Both values are always passed, so the user's config.toml cannot widen them.
+  [[ ${COUNCIL_CODEX_NETWORK:-} == 1 ]] && codex_net=true
   [[ -n ${CLAUDE_CONFIG_DIR:-} ]] && claude_env=$(printf 'CLAUDE_CONFIG_DIR=%q ' "$CLAUDE_CONFIG_DIR")
   [[ -n ${CODEX_HOME:-} ]] && codex_env=$(printf 'CODEX_HOME=%q ' "$CODEX_HOME")
   model=$(codex_model)
@@ -139,17 +162,29 @@ start() {
   # Codex runs in the scratch folder: its sandbox lets it write there and in
   # temp folders, which its mailbox sends need, and nowhere else in the repo.
   prompt="You are the Codex member of an opsx-flow council. The repository is $cwd; you run in its scratch folder and cannot write outside it. Read $rules and then $context, and do what the rules say for Codex."
-  codex_line=$(printf 'cd %q && %scommand codex --no-daemon %s-c model_reasoning_effort=high -s workspace-write -a never --search %s%q' \
-    "$scratch" "$codex_env" "$model_arg" "$codex_net" "$prompt")
+  codex_line=$(printf 'cd %q && %scommand codex --no-daemon %s-c model_reasoning_effort=high -s workspace-write -a never -c sandbox_workspace_write.network_access=%s -c %q --search %q' \
+    "$scratch" "$codex_env" "$model_arg" "$codex_net" 'sandbox_workspace_write.writable_roots=[]' "$prompt")
   prompt="You are the Claude member (the chair) of an opsx-flow council. Read $rules and then $context, and do what the rules say for the chair."
   claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q -n %q %q' \
-    "$cwd" "$claude_env" "$(claude_settings)" "$name" "$prompt")
+    "$cwd" "$claude_env" "$settings_file" "$name" "$prompt")
   ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
 
+  council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
+    --no-select --window "$win" --json | jq -r '.result.id // empty')
+  local sid=$council_sid
+  [[ -n $sid ]] || die "session new returned no id"
+  "$ctl" session split on --target "$sid" --window "$win" >/dev/null || die "split failed"
+
+  local n left right
+  n=$(node "$sid")
+  left=$(jq -r '.surfaces[] | select(.kind == "left") | .paneID' <<<"$n")
+  right=$(jq -r '.surfaces[] | select(.kind == "right") | .paneID' <<<"$n")
+  [[ -n $left && -n $right ]] || die "no pane ids for session $sid"
+
   "$ctl" session restart --target "$sid" --window "$win" --pane-id "$right" \
-    --command "$codex_line" >/dev/null || { close_session "$sid"; die "cannot start codex"; }
+    --command "$codex_line" >/dev/null || die "cannot start codex"
   "$ctl" session restart --target "$sid" --window "$win" --pane-id "$left" \
-    --command "$claude_line" >/dev/null || { close_session "$sid"; die "cannot start claude"; }
+    --command "$claude_line" >/dev/null || die "cannot start claude"
 
   # A restart reply proves only that a shell exists. Wait until both programs
   # run and Codex has registered for mail.
@@ -165,6 +200,7 @@ start() {
     if [[ $fg == *claude* && $sfg == *codex* && $recv == codex ]]; then
       jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" \
         '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, link: ("agterm://session/" + $s)}'
+      council_sid='' settings_file=''
       return 0
     fi
   done
@@ -175,7 +211,6 @@ start() {
     echo '---'
     "$ctl" session text --target "$sid" --window "$win" --pane right | grep -v '^[[:space:]]*$' | tail -15 || true
   } >&2
-  close_session "$sid"
   exit 1
 }
 
@@ -195,6 +230,16 @@ send() {
   save_guard "$(jq -r '.cwd' <<<"$(node "$sid")")" "$context"
   "$ctl" msg send --to "$sid:$pane" \
     "opsx-flow driver: a new batch for the council. Read $context and run a new round by $rules."
+}
+
+# Exit wait with status $1, or with 3 when a member changed repository $2,
+# whose state at hand-over is in guard file $3.
+leave_wait() {
+  if [[ $(fingerprint "$2") != "$(tail -n +2 "$3")" ]]; then
+    echo "council: the head commit or the worktree of $2 changed during the council" >&2
+    exit 3
+  fi
+  exit "$1"
 }
 
 wait_decision() {
@@ -217,31 +262,29 @@ wait_decision() {
   while ((SECONDS < deadline)); do
     # The end marker shows that the chair finished writing the file.
     if [[ -f $decision ]] && grep -q 'council: end' <<<"$(tail -n 3 "$decision")"; then
-      [[ $(fingerprint "$repo") == "$(tail -n +2 "$context.guard")" ]] && exit 0
-      echo "council: the head commit or the worktree of $repo changed during the council" >&2
-      exit 3
+      leave_wait 0 "$repo" "$context.guard"
     fi
-    [[ -n $(node "$sid") ]] || exit 2
+    [[ -n $(node "$sid") ]] || leave_wait 2 "$repo" "$context.guard"
     # A working agent redraws its pane all the time. Two still panes and no
     # decision mean that the council stopped, so do not wait out the timeout.
     screen=$({
-      "$ctl" session text --target "$sid" --pane left
-      "$ctl" session text --target "$sid" --pane right
+      "$ctl" session text --target "$sid" --window "$win" --pane left
+      "$ctl" session text --target "$sid" --window "$win" --pane right
     } 2>/dev/null | shasum)
     if [[ $screen != "$last_screen" ]]; then
       last_screen=$screen
       changed=$SECONDS
     elif ((SECONDS - changed >= stall)); then
       echo "council: no activity in either pane for ${stall}s and no decision file" >&2
-      exit 4
+      leave_wait 4 "$repo" "$context.guard"
     fi
     sleep "$poll"
   done
-  exit 124
+  leave_wait 124 "$repo" "$context.guard"
 }
 
 close_session() {
-  "$ctl" session close --target "$1" >/dev/null 2>&1 || true
+  "$ctl" session close --target "$1" --window "$win" >/dev/null 2>&1 || true
 }
 
 close() {

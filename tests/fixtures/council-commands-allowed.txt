@@ -1,0 +1,17 @@
+git status
+git diff 1234abc..HEAD -- src
+git log --oneline -5
+ls -la src
+mailbox-chat.py say --stdin
+kubectl get pods -n prod -o wide
+kubectl cluster-info
+kubectl config view
+helm get notes release
+helm template ./chart -f values.yaml
+aws ec2 describe-instances --region eu-west-1
+aws iam list-roles
+aws s3api get-bucket-policy --bucket b
+terraform output
+terraform providers
+terraform show plan.out
+terraform state list

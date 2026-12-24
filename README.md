@@ -318,10 +318,18 @@ The council members only research:
 
 - Claude Code runs in `dontAsk` mode with an allow list: reads, web search,
   the mailbox send, read-only `git`, and writes under `.opsx-flow/` only.
+  The allow rules in your own Claude Code settings still apply to it. The
+  script denies the usual state changes (`git commit`, `git push`,
+  `kubectl apply` and the like) and reads of credential files on top of
+  them, but that list cannot be complete: a broad rule of yours, such as
+  a bare `Edit` or `Bash(terraform *)`, also holds for the council.
 - Codex runs in the `workspace-write` sandbox rooted in `.opsx-flow/`, with
-  web search and no network for commands. `COUNCIL_CODEX_NETWORK=1` opens
-  that network; the sandbox then no longer stops a command that changes a
-  cluster or a cloud account.
+  web search and no network for commands. The script passes both sandbox
+  values itself, so `network_access` and `writable_roots` in your Codex
+  `config.toml` do not apply to the council. `COUNCIL_CODEX_NETWORK=1`
+  opens that network; the sandbox then no longer stops a command that
+  changes a cluster or a cloud account. Set it too if your Codex can send
+  pane mail only with `network_access = true`.
 - `council.sh wait` compares the head commit and the worktree before and
   after, and refuses a decision when they differ.
 - `skills/opsx-flow/council-allow.txt` adds read-only `kubectl`, `helm`,
@@ -330,6 +338,10 @@ The council members only research:
   `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
   `!` in front for a deny rule. The report lists the commands the members
   were refused, with the rule line that would allow each.
+- The Claude member's permission settings are written to
+  `${XDG_CACHE_HOME:-~/.cache}/opsx-flow/`, where neither member can
+  write; `council.sh settings` prints them. Files older than a week are
+  removed at the next start.
 
 ### Requirements
 
