@@ -328,7 +328,12 @@ once: member | command | what it was for | the rule line to add. Write the
 rule line ready to paste into `~/.config/opsx-flow/council-allow.txt`, as narrow as the
 command allows (`Bash(gcloud compute instances list*)`, not
 `Bash(gcloud *)`), and write "do not add" with the reason for a command
-that can change state or print a secret. For a Codex command say that
+that can change state or print a secret. `council.sh` always refuses
+shell `grep` and `rg`, and a `git`, `kubectl`, `helm` or `terraform`
+command with an option before the subcommand; no allow rule changes
+that. For such a command give the rule for its rewritten form
+(`Bash(kubectl get pods *)` for `kubectl -n prod get pods`), or write
+"no rule can allow it" for `grep` and `rg`. For a Codex command say that
 Codex needs `COUNCIL_CODEX_NETWORK=1`, or that the chair can run it once
 the rule exists.
 Then state the change, branch, head commit, the start commit for undo, the

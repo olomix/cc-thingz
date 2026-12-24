@@ -86,7 +86,7 @@ claude_settings() {
     "Bash(helm rollback*)", "Bash(terraform apply*)", "Bash(terraform destroy*)",
     "Bash(terraform import*)",
     "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.kube/**)", "Read(~/.gnupg/**)",
-    "Read(//**/.env*)", "Read(//**/*.tfstate*)", "Read(//**/*.tfvars)"
+    "Read(//**/.env*)", "Read(//**/*.tfstate*)", "Read(//**/*.tfvars*)"
   ] + ($lines | map(select(startswith("!")) | .[1:])))}}'
 }
 

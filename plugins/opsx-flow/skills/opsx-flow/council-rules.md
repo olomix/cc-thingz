@@ -24,6 +24,12 @@ gives the path of the decision file.
   `.opsx-flow/`, and names the file to Codex. Codex has no network for
   commands: it asks the chair for the output it needs and judges it
   independently. Never read secret values.
+- The chair writes every `git`, `kubectl`, `helm` and `terraform` command
+  with the subcommand first and the options after it
+  (`kubectl get pods -n prod`, never `kubectl -n prod get pods`): a
+  leading option is always refused, and no rule of the user can allow it.
+  The chair searches with the Grep tool, never with `grep` or `rg` in the
+  shell, which are refused the same way.
 - You are read-only. Your permissions and sandbox refuse every command
   that is not a read or a mailbox send, and every write outside these
   places: the chair writes only in the repo's `.opsx-flow/` folder (the
