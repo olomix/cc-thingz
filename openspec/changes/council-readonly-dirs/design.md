@@ -47,6 +47,37 @@ the council's Codex member for question Q2 (no `claude` run):
 - `env claude` skipped a shell function named `claude`; the `export` form
   kept it.
 
+Results of the real-run checks of tasks 6.2 and 6.3 with the implemented
+`council.sh` (Claude Code 2.1.358, `dontAsk`, scratch folders; the extra
+folder was listed in a scratch folder file by a symbolic link to it, so the
+settings held only its target):
+
+- `grep` through the link path and `find` in the extra folder ran. In the
+  nested repository `git log` ran and `git ls-files` was refused.
+- With the `export` text of the launch line before `claude`, `git log` in
+  a bare clone below the nested repository gave git's own error, "cannot
+  use bare repository ... (safe.bareRepository is 'explicit')", so the pair
+  reaches the chair's git. `git log` in the ordinary nested repository
+  still ran.
+- After a read of a file beside the nested skill and the nested
+  `CLAUDE.md`: no skill, command or agent of the extra folder was offered,
+  the nested skill was not offered, and the marker word of the nested
+  `CLAUDE.md` was not in the session's instructions.
+- Sandbox pin, with `sandbox.enabled`, `autoAllowBashIfSandboxed: true` and
+  `allowUnsandboxedCommands: false` in the scratch repository's
+  `.claude/settings.local.json`. Control run without the `sandbox` key: a
+  `touch` in the extra folder, which no rule allows, ran and wrote the
+  marker. Pinned run: the same call was denied for permission and no
+  marker existed. Sandbox-still-on run: a script allowed by an exact rule
+  ran and failed with "Operation not permitted" on its write outside the
+  repository, the extra folder and the temp folders. So the pin merges
+  with the user's `sandbox` object and does not replace it.
+- An interactive start in a folder Claude Code trusts, with the untrusted
+  extra folder in the settings, showed no trust prompt, and a search in
+  the extra folder ran.
+
+No fall-back of task 6.2 applies.
+
 The Claude Code documentation agrees: an additional directory grants file
 access and is not a configuration root, the flag form loads `.claude/skills`,
 `.claude/commands` and `.claude/agents`, and the answer to the flag's prompt
