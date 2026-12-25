@@ -190,7 +190,9 @@ chair; `council.sh` denies the usual state changes (`git commit`,
 `git push`, `kubectl apply` and the like) on top of them, and that list
 cannot be complete. The user's own
 additions live in `~/.config/opsx-flow/council-allow.txt`, in the same
-format. A repo inside `~/.claude` cannot host a council: Claude
+format. Beside it, the user's `council-dirs.txt` lists folders that every
+council can search, one per line, for example a root with all their
+checkouts. A repo inside `~/.claude` cannot host a council: Claude
 Code refuses the chair's write there. Commit the obvious
 fixes of the triage before the hand-over, so the members read a clean tree
 and `wait` can prove that they left it unchanged.
@@ -199,9 +201,16 @@ Only triage questions go to the council. The branch question, a blocked
 task and the troubles in "Keep going" stay with the user.
 
 1. **Write the context file** `.opsx-flow/<change>.council-<N>.md`, N being
-   the batch number. Header: the change, the repo root, the batch number and
+   the batch number. Header: the change, the repo root, the batch number,
    the absolute path of the decision file,
-   `.opsx-flow/<change>.council-<N>.decision.md`. Then the brief, items 1–5
+   `.opsx-flow/<change>.council-<N>.decision.md`, and a line "Folders the
+   chair can search" with the council's folder list. For a batch that
+   starts a council, build that list now, before the hand-over: every
+   checkout a question names, which step 2 passes as `--add-dir`, then
+   the user's folders, read once with `council.sh settings <repo root>`
+   (`permissions.additionalDirectories`); record the list in the brief.
+   For a later batch of a running session, write the recorded list: a
+   session's folders are fixed when it starts. Then the brief, items 1–5
    in full. Then every queued question under its ID, written as for the
    user (Context, Example workflow, Options, your recommendation), and for
    a recurring finding each fix tried and why it failed. Put a question
@@ -216,17 +225,20 @@ task and the troubles in "Keep going" stay with the user.
 2. **Hand it over.** First batch of the run:
    `council.sh start --cwd <repo root> --name "council <change>" --context <absolute path>`.
    When a question is about code in another checkout, add
-   `--add-dir <its absolute path>` for each one: outside the repo and
-   these folders the chair can read single files and cannot search.
-   Claude Code must already trust each such folder (the user started
-   `claude` there before); `start` fails when the chair waits at a
-   trust prompt.
-   It prints the session and pane ids; record them in the brief. Later
+   `--add-dir <its absolute path>` for each one, also when the user's
+   `council-dirs.txt` may already cover it: a folder given twice counts
+   once. Outside the repo and the added folders the chair can read single
+   files and cannot search.
+   The context file must be complete, its folder line included, before
+   `start` or `send` runs: the members read it at once.
+   `start` prints the session and pane ids; record them in the brief
+   beside the folder list. Read the user's folders again only for a new
+   `start`. Later
    batches reuse that session, so the members keep their context:
    `council.sh send --session <id> --pane <claudePane> --context <absolute path>`.
    Exit 2 from `send` means the session is closed: `start` a new one.
-   `send` cannot add a folder: when a later batch needs a checkout the
-   session was not started with, close the session and `start` a new
+   `send` cannot add a folder: when a later batch needs a checkout that
+   is not in the recorded list, close the session and `start` a new
    council with every `--add-dir` the run needs.
 3. **Wait** with
    `council.sh wait --session <id> --context <absolute path> --decision <absolute path>`
@@ -252,8 +264,9 @@ task and the troubles in "Keep going" stay with the user.
    into the next batch.
 6. Copy the decision file's "Refused commands" into the brief, under a
    sixth item, **Refused commands**, with the batch number. Never add a
-   command to either `council-allow.txt` yourself: the user decides what
-   the members may run.
+   command to either `council-allow.txt` yourself, and never edit
+   `council-dirs.txt` yourself: the user decides what the members may run
+   and where they may search.
 7. Commit as after any triage. The next review round then judges the result.
 
 One council session serves the whole run, however many batches it gets.
@@ -267,7 +280,7 @@ itself.
 |---|---|
 | `start` exits 5 | No council can run here: ask the user, as after a failed `check` |
 | `start` exits 1 (it prints why and what the panes showed, and closes the session) | Write the batch again as a new attempt and run `start` once more |
-| `start` exits 1 and names a trust prompt | It prints the chair's pane. Run `start` again without the folder that the prompt names and keep the others; name that folder in the report: the user must start `claude` there once. If the output does not show which folder it is, leave all `--add-dir` folders out and list them all in the report as possibly untrusted. If the prompt names the repository itself, ask the user this batch's questions |
+| `start` exits 1 and names a trust prompt | It prints the chair's pane. If the prompt names an `--add-dir` folder, run `start` again without that folder and keep the others, and name the folder in the report. If it names the repository itself or a folder of the user's `council-dirs.txt`, which no option can leave out, ask the user this batch's questions and name the folder. If the output does not show which folder it is, leave all `--add-dir` folders out and list them in the report |
 | `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it |
 | `wait` exits 3 (the head commit or the worktree changed during the council) | Stop. Close the session, show the user `git status --short` and `git log -3 --oneline`, and ask what to do; apply no decision of that batch |
 | The second attempt fails too | Ask the user this batch's questions (see Asking the user) and say why the council did not run |
@@ -367,9 +380,14 @@ same options and no wildcard that the command did not need
 (`Bash(kubectl get pods -n prod)` for `kubectl -n prod get pods`). Write
 "no rule can allow it" for those `rg` options, and for a command whose
 leading option is not valid after the subcommand (`terraform -chdir=…`,
-`git -C …`). For a read that was refused only because its path is in
-another checkout, write no rule: say that the next run needs
-`--add-dir` for that folder. For a Codex command say that
+`git -C …`). A `git` command that Claude Code refused inside a folder
+the council already had gets its rule line: there only the `git`
+subcommands with an allow rule run. For git's own error about
+`safe.bareRepository` write "no rule can allow it", and name a linked
+worktree of that repository as the way. Only for a read that was refused
+because its path is in a checkout the council did not have, write no
+rule: say that the next run needs `--add-dir` for that folder, or a line
+in the user's `council-dirs.txt`. For a Codex command say that
 Codex needs `COUNCIL_CODEX_NETWORK=1`, or that the chair can run it once
 the rule exists.
 Then state the change, branch, head commit, the start commit for undo, the

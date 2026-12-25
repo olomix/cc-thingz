@@ -4,10 +4,12 @@
 #
 #   council.sh check
 #   council.sh start --cwd DIR --name NAME --context FILE [--add-dir DIR]...
+#       (--add-dir: one more folder the chair can search, for this council)
 #   council.sh send  --session SID --pane PANE_ID --context FILE
 #   council.sh wait  --session SID --context FILE --decision FILE [--timeout SECONDS]
 #   council.sh close --session SID
-#   council.sh settings [DIR]  (print the chair's permission settings for repo DIR)
+#   council.sh settings [DIR]  (print the chair's settings for repo DIR, with
+#       the folders of the user's council-dirs.txt and none from --add-dir)
 #
 # Exit: 0 ok, 1 failure, 2 the council session is gone, 3 a member changed
 # the worktree, 4 both members stopped without a decision, 5 no council is
@@ -60,19 +62,26 @@ save_guard() {
 # wins over every allow.
 #
 # $1 is the repository. The write rule names it in full: a `./` rule
-# follows the chair's current directory, which a `cd` into an --add-dir
-# folder moves.
+# follows the chair's current directory, which a `cd` into an extra folder
+# moves. $2 holds the extra folders, one physical path per line. They go
+# into the settings and not on the launch line: `claude --add-dir` loads
+# the folder's skills, commands and agents, and asks to trust it at every
+# start.
 claude_settings() {
   local repo
-  repo=$(cd "$1" && pwd -P)
+  repo=$(physical "$1")
   # The list the skill ships, then the user's own, which stays out of the
   # skill's repository.
   local own=${COUNCIL_ALLOW_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/opsx-flow/council-allow.txt}
   local extra
   extra=$(cat "$skill_dir/council-allow.txt" 2>/dev/null || true)$'\n'$(cat "$own" 2>/dev/null || true)
-  jq -cn --arg extra "$extra" --arg scratch "Edit(/$repo/.opsx-flow/**)" '
+  # The sandbox key: with the user's sandbox auto-allow, Bash would run
+  # with no rule and could write in every working directory.
+  jq -cn --arg extra "$extra" --arg scratch "Edit(/$repo/.opsx-flow/**)" --arg dirs "${2:-}" '
     ($extra | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0 and (startswith("#") | not)))) as $lines |
-    {permissions: {allow: ([
+    {sandbox: {autoAllowBashIfSandboxed: false},
+    permissions: {additionalDirectories: ($dirs | split("\n") | map(select(length > 0))),
+    allow: ([
     "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", $scratch,
     "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
     "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git show *)",
@@ -97,6 +106,39 @@ claude_settings() {
     "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.kube/**)", "Read(~/.gnupg/**)",
     "Read(//**/.env*)", "Read(//**/*.tfstate*)", "Read(//**/*.tfvars*)"
   ] + ($lines | map(select(startswith("!")) | .[1:])))}}'
+}
+
+# Print the absolute path of folder $1 with symbolic links resolved.
+physical() {
+  (cd "$1" && pwd -P)
+}
+
+# Print the folders of the user's own list, one physical path per line. A
+# line that is no existing folder is skipped with a warning: the folder can
+# be on a volume that is not mounted now.
+user_dirs() {
+  local file=${COUNCIL_DIRS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/opsx-flow/council-dirs.txt}
+  local line dir
+  [[ -f $file ]] || return 0
+  # The second test keeps a last line that has no newline.
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -n $line && $line != \#* ]] || continue
+    # Only this form is expanded: the file is data, never shell text.
+    # shellcheck disable=SC2088  # a literal "~/" in the file is the match
+    [[ $line == '~/'* ]] && line=$HOME/${line#'~/'}
+    if [[ $line != /* ]] || ! dir=$(physical "$line" 2>/dev/null); then
+      echo "council: skipped a line of $file that is not an absolute path of an existing folder: $line" >&2
+      continue
+    fi
+    echo "$dir"
+  done <"$file"
+}
+
+# Print the lines of stdin without blank lines and without repeats.
+unique_lines() {
+  awk 'length && !seen[$0]++'
 }
 
 # The newest astra the installed Codex lists; empty keeps Codex's own default.
@@ -143,7 +185,7 @@ start() {
       # directories the chair may only use the Read tool.
       --add-dir)
         [[ -d ${2:-} ]] || die "start: --add-dir ${2:-} is not a directory"
-        add_dirs+=$(printf -- '--add-dir %q ' "$2")
+        add_dirs+=$(physical "$2")$'\n'
         ;;
       *) die "start: unknown option $1" ;;
     esac
@@ -164,7 +206,7 @@ start() {
   find "$state" -name 'council-settings.*' -mtime +7 -delete 2>/dev/null || true
   settings_file=$(mktemp "$state/council-settings.XXXXXX")
   trap abandon_start EXIT
-  claude_settings "$cwd" >"$settings_file"
+  claude_settings "$cwd" "$({ printf '%s' "$add_dirs"; user_dirs; } | unique_lines)" >"$settings_file"
 
   local claude_env='' codex_env='' model model_arg='' codex_net=false
   # Off by default: with network on, nothing stops a command that changes
@@ -184,9 +226,13 @@ start() {
   codex_line=$(printf 'cd %q && %scommand codex --no-daemon %s-c model_reasoning_effort=high -s workspace-write -a never -c sandbox_workspace_write.network_access=%s -c %q --search %q' \
     "$scratch" "$codex_env" "$model_arg" "$codex_net" 'sandbox_workspace_write.writable_roots=[]' "$prompt")
   prompt="You are the Claude member (the chair) of an opsx-flow council. Read $rules and then $context, and do what the rules say for the chair."
-  # --add-dir takes every word up to the next option, so -n must follow it.
-  claude_line=$(printf 'cd %q && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q %s-n %q %q' \
-    "$cwd" "$claude_env" "$settings_file" "$add_dirs" "$name" "$prompt")
+  # A directory with the layout of a bare repository inside a clone would
+  # bring its own git configuration: the chair's git must not use one. The
+  # pair is appended to those the pane's environment already holds.
+  # shellcheck disable=SC2016  # the pane's shell expands this text, not this script
+  local git_guard='if [[ ${GIT_CONFIG_COUNT:-0} =~ ^(0|[1-9][0-9]{0,8})$ ]]; then export GIT_CONFIG_KEY_${GIT_CONFIG_COUNT:-0}=safe.bareRepository GIT_CONFIG_VALUE_${GIT_CONFIG_COUNT:-0}=explicit GIT_CONFIG_COUNT=$((${GIT_CONFIG_COUNT:-0}+1)); else echo "council: GIT_CONFIG_COUNT is not a number, the chair does not start" >&2; false; fi'
+  claude_line=$(printf 'cd %q && %s && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q -n %q %q' \
+    "$cwd" "$git_guard" "$claude_env" "$settings_file" "$name" "$prompt")
   ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
 
   council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
@@ -220,12 +266,12 @@ start() {
     # Claude Code asks before it works in a folder it does not trust yet,
     # and nobody is there to answer.
     left_text=$("$ctl" session text --target "$sid" --window "$win" --pane left 2>/dev/null || true)
-    if grep -Eqi 'do you trust|trust this folder|trust the files' <<<"$left_text"; then
+    if grep -Eqi 'do you trust|trust this folder|trust the files|is this a directory you created|one you trust\?' <<<"$left_text"; then
       {
         echo "council: the chair's pane showed:"
         grep -v '^[[:space:]]*$' <<<"$left_text" | tail -15
       } >&2
-      die "the chair waits at a trust prompt: start claude once in the folder it names, or leave that folder out"
+      die "the chair waits at a trust prompt: start claude once in the folder it names, or take that folder out of --add-dir or of council-dirs.txt"
     fi
     if [[ $fg != *claude* || $sfg != *codex* || $recv != codex ]]; then
       ready=0
@@ -332,7 +378,7 @@ cmd=${1:-}
 shift || true
 case $cmd in
   check) check ;;
-  settings) claude_settings "${1:-.}" ;;
+  settings) claude_settings "${1:-.}" "$(user_dirs | unique_lines)" ;;
   start) start "$@" ;;
   send) send "$@" ;;
   wait) wait_decision "$@" ;;

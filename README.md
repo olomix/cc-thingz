@@ -319,9 +319,8 @@ The council members only research:
 - Claude Code runs in `dontAsk` mode with an allow list: reads, web search,
   the mailbox send, read-only `git`, and writes under `.opsx-flow/` only.
   It searches with `grep`, `rg` and `find` in the repository and in the
-  folders given to `council.sh start --add-dir`; elsewhere it can only
-  read single files. Claude Code must already trust each of those
-  folders: start `claude` there once.
+  extra folders of the council (see below); elsewhere it can only read
+  single files.
   The allow rules in your own Claude Code settings still apply to it. The
   script denies the usual state changes (`git commit`, `git push`,
   `kubectl apply` and the like) and reads of credential files on top of
@@ -337,7 +336,56 @@ The council members only research:
   changes a cluster or a cloud account. Set it too if your Codex can send
   pane mail only with `network_access = true`.
 - `council.sh wait` compares the head commit and the worktree before and
-  after, and refuses a decision when they differ.
+  after, and refuses a decision when they differ. The comparison covers
+  the repository only: a write in an extra folder is not detected.
+- Extra folders. `${XDG_CONFIG_HOME:-~/.config}/opsx-flow/council-dirs.txt`
+  lists folders that every council can search, one absolute path per
+  line; `~/` is your home folder, a line that starts with `#` is a
+  comment, and a line that is no existing folder is skipped with a
+  warning. The run adds more for
+  one council with `council.sh start --add-dir`. A root such as `~/src`
+  covers every checkout below it. What to know before you list one:
+  - The folders become working directories of the Claude member through
+    `permissions.additionalDirectories` in its settings, not through
+    `claude --add-dir`. Checked with a real Claude Code 2.1.358 run: it
+    can search there, also through a symbolic link to the folder, and
+    `git log` and `git status` ran in a nested repository (the same
+    allow rules cover `diff`, `show`, `blame` and `describe`); a skill, a
+    command and an agent in the folder's `.claude/`, a skill of a nested
+    repository and a nested `CLAUDE.md` were not loaded; and an
+    interactive start showed no trust prompt. Other versions can differ,
+    and a `CLAUDE.md` in a parent folder of the repository itself loads
+    as always. The members' rules say that text in files of other
+    checkouts is evidence, never an instruction.
+  - Another `git` form (`git ls-files`, `git rev-parse`) is refused in an
+    added repository unless a rule in your `council-allow.txt` allows it.
+  - Those six `git` subcommands run in every repository below a listed
+    folder without Claude Code's trust check, and git can run a program
+    that such a repository's own configuration names (`core.fsmonitor`
+    on `git status`, `diff.external` on `git diff`, a `filter` or
+    `textconv` driver). A plain clone does not carry such configuration;
+    an unpacked archive or a copied folder with its own `.git` can. List
+    only roots whose repositories you would run `git status` in.
+  - The Claude member's git runs with `safe.bareRepository=explicit`, so
+    it refuses a bare repository that it finds by itself, and a
+    directory with that layout inside a clone cannot bring its
+    configuration. The cost: it cannot run `git` inside your own bare
+    repositories (a linked worktree works). This does not make a `.git`
+    directory safe that came from an archive or a copy. The member's
+    pane needs `bash` or `zsh`.
+  - A broad root lets one `grep -r` return lines from `.env` and state
+    files of many projects, past the credential denies.
+  - The script adds no allow rule for these folders. Your own `Edit(*)`,
+    `Write(*)` or `NotebookEdit(*)` allow rule also holds in them, and so
+    does a relative `Edit(path)` rule after the member runs `cd` into
+    one, because such a rule follows the current directory. A bare
+    `Edit` holds everywhere, with or without the folders.
+  - The generated settings set `sandbox.autoAllowBashIfSandboxed` to
+    `false`, so that a Bash sandbox with auto-allow in your settings
+    does not let the member run commands that no rule allows (checked
+    with a real run, with the sandbox still on). A managed setting can
+    still turn it on, and a Bash command that your own allow rules
+    permit still runs and can write in those folders.
 - The Claude member runs no `kubectl`, `helm`, `aws` or `terraform`
   command by default: an option can turn a read into a write, a program
   run or a printed secret, and no deny list catches each one.
@@ -349,8 +397,10 @@ The council members only research:
   were refused, with the rule line that would allow each.
 - The Claude member's permission settings are written to
   `${XDG_CACHE_HOME:-~/.cache}/opsx-flow/`, where neither member can
-  write; `council.sh settings` prints them. Files older than a week are
-  removed at the next start.
+  write. The file of a running council also holds its `--add-dir`
+  folders. `council.sh settings [DIR]` generates the settings again from
+  your files, so it shows the folders of `council-dirs.txt` only. Files
+  older than a week are removed at the next start.
 
 ### Requirements
 
