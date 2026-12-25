@@ -379,8 +379,9 @@ In every round of a shipped profile:
 - Pass `--idle-timeout=7m` and `--hard-timeout=45m` on the launch command
   (see Review timeout).
 
-The loop of the final review gets none of these flags: it keeps the
-user's ordinary configuration.
+The loop of the final review gets none of these flags except
+`--hard-timeout=45m` (see Review timeout): it keeps the user's ordinary
+configuration.
 
 ## The base of the implementation
 
@@ -396,7 +397,10 @@ stays the undo point. `P` is the change's first commit, `B0` its parent,
    `git log --full-history --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`
    prints. One commit: that is `P`. More than one: the `P` that the brief
    records, when it is one of them; with no such record, ask the user with
-   the commits listed. `B0` is `P^`.
+   the commits listed. `B0` is `P^`. When the command prints nothing, or
+   `git rev-parse --verify <P>^` fails (a shallow checkout, a proposal in
+   the root commit), derive no base and ask the user for the base, naming
+   the command.
 2. **Eligible branches.** Every long-lived branch `L` of the Branch
    section's list, the remote's default branch included, that exists, is
    not the current branch and does not contain `H`
@@ -557,9 +561,11 @@ artifacts; in the final review it is an edit of the code.
   place as above; or stop the run.
 - revmux's verify stage can move a finding to the `immaterial` or the
   `pre_existing` list. In every round that carries the lens, read those
-  two lists too, and triage each entry there that this change caused: a
-  no-caller finding (the lens puts the removed call into it), and a
-  mismatch between an index entry and the code.
+  two lists too, and triage each finding of the lens there that this
+  change caused: a no-caller finding (the lens puts the removed call into
+  it), a mismatch between an index entry and the code, and a finding about
+  the design's list of abstractions (a missing list, an abstraction it
+  leaves out, a class the code does not support, a missing index task).
 - **Index drift.** A mismatch between an index entry and the code that was
   already there at the base of the implementation is listed in the Report
   and nowhere else, also when the change touches that entry's code: no
@@ -670,8 +676,9 @@ task and the troubles in "Keep going" stay with the user.
    `REJECT` goes to the rejected findings. `ESCALATE` becomes one question
    to the user (see Asking the user). A question that a fix creates goes
    into the next batch.
-6. Copy the decision file's "Refused commands" into the brief, under a
-   sixth item, **Refused commands**, with the batch number. Never add a
+6. Copy the decision file's "Refused commands" into the brief, under an
+   item of its own after the numbered ones, **Refused commands**, with the
+   batch number. Never add a
    command to either `council-allow.txt` yourself, and never edit
    `council-dirs.txt` yourself: the user decides what the members may run
    and where they may search.

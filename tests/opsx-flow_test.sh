@@ -454,7 +454,7 @@ test_spec_review_rules() {
   assert "the expert profile is gone" lacks '--profile=expert' "$skill"
   assert "nothing is copied out of the tree" contains 'Copy nothing from it' "$tree"
   assert "the loop of the final review keeps its configuration" \
-    contains 'The loop of the final review gets none of these flags' "$tree"
+    contains 'The loop of the final review gets none of these flags except `--hard-timeout=45m`' "$tree"
   assert "step 3 names the section" contains 'Do "The prompt tree" below for the profile `opsx-spec`' "$s3"
   assert "the archive root is read from the plain configuration" contains 'paths.tasks_dir' "$tree"
   assert "the archive root is passed on" contains '--tasks-dir <root>' "$tree"
@@ -619,6 +619,10 @@ test_abstractions_rules() {
   assert "the first commit is found through the whole history" \
     contains 'git log --full-history --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md' "$base"
   assert "the base starts at the parent of the first commit" contains '`B0` is `P^`' "$base"
+  assert "no first commit or no parent is a question" \
+    contains 'git rev-parse --verify <P>^` fails' "$base"
+  assert "the refused commands have an item of their own" \
+    contains 'under an item of its own after the numbered ones, **Refused commands**' "$council"
   assert "an ancestry error is a question" \
     contains 'A higher status is an error: derive no base from it and ask the user' "$base"
   assert "the forward move needs the first-parent line" \
@@ -722,7 +726,9 @@ test_abstractions_rules() {
   assert "a refactor beyond the change goes to the user at once" \
     contains 'is a question to the user at once, not to the council' "$triage"
   assert "the other two lists are read" \
-    contains 'read those two lists too, and triage each entry there that this change caused' "$triage"
+    contains 'read those two lists too, and triage each finding of the lens there that this change caused' "$triage"
+  assert "a finding about the design's list is read from them too" \
+    contains "a finding about the design's list of abstractions" "$triage"
   assert "drift is judged by cause" \
     contains 'already there at the base of the implementation is listed in the Report and nowhere else' "$triage"
 

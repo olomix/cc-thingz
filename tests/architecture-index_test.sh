@@ -52,6 +52,19 @@ lacks() {
   ! contains "$@"
 }
 
+# no_home_paths <path...> : true when no existing path holds a home
+# directory path. A path that does not exist yet is skipped, so grep's
+# error status cannot pass for a clean result.
+no_home_paths() {
+  local path rc
+  for path in "$@"; do
+    [[ -e $path ]] || continue
+    rc=0
+    grep -rnE '/Users/|/home/' "$path" >/dev/null || rc=$?
+    [[ $rc -eq 1 ]] || return 1
+  done
+}
+
 frontmatter() {
   awk 'NR==1 && $0!="---"{exit} NR==1{next} $0=="---"{exit} {print}' "$1"
 }
@@ -104,8 +117,7 @@ test_manifests() {
   assert_eq "marketplace source points at the plugin" "./plugins/architecture-index" \
     "$(jq -r '.plugins[] | select(.name == "architecture-index") | .source' "$MARKETPLACE")"
   # The repository is public: no home paths in what the plugin ships.
-  assert "no home directory paths in the plugin" \
-    bash -c "! grep -rnE '/Users/|/home/' '$PLUGIN_DIR'"
+  assert "no home directory paths in the plugin" no_home_paths "$PLUGIN_DIR"
 }
 
 # shellcheck disable=SC2016  # the backticks below are Markdown, not shell
@@ -131,6 +143,8 @@ test_skill() {
   assert "an existing document is edited only after a question" \
     contains 'Ask before any edit' "$text"
   assert "an existing document keeps its lines" contains 'change no other line' "$text"
+  assert "a section that is not this index is left alone" \
+    contains 'do not rewrite the section and do not do part 4' "$text"
   assert "a declined section writes nothing" contains 'After a no: stop, as in part 1. Write nothing' "$text"
   assert "the index holds only shared code" \
     contains 'Only code that more than one part of the project uses, or must use' "$text"
@@ -227,6 +241,7 @@ test_check() {
 - Location: `lib/nowhere.sh`
 '
   assert_eq "a later section is not part of the index" "0" "$(status_of "$AI" -C "$P" check)"
+  assert "a later section is not counted" contains '(1 entries)' "$("$AI" -C "$P" check)"
   assert_eq "a later section adds no entry" $'Cache\tlib/cache.sh' "$("$AI" -C "$P" entries)"
 
   # A location can be a folder.
@@ -323,6 +338,25 @@ test_pointers() {
   assert_eq "a plain write leaves a mention alone" "0" "$(pointer_count "$P/CLAUDE.md")"
   "$AI" -C "$P" pointers --write CLAUDE.md >/dev/null
   assert_eq "a named file with a mention gets the pointer" "1" "$(pointer_count "$P/CLAUDE.md")"
+
+  # Two names of one file that only mentions the path: the named one decides,
+  # whichever of the two it is.
+  printf '# Claude\n\nSee docs/architecture.md.\n' >"$P/CLAUDE.md"
+  ln -s CLAUDE.md "$P/AGENTS.md"
+  "$AI" -C "$P" pointers --write AGENTS.md >/dev/null
+  assert_eq "the second name of a shared file with a mention can be named" "1" \
+    "$(pointer_count "$P/CLAUDE.md")"
+  "$AI" -C "$P" pointers --write CLAUDE.md AGENTS.md >/dev/null
+  assert_eq "naming both names of a shared file writes once" "1" "$(pointer_count "$P/CLAUDE.md")"
+  rm "$P/AGENTS.md"
+
+  # A cycle of links ends, and is reported as broken.
+  rm "$P/CLAUDE.md"
+  ln -s AGENTS.md "$P/CLAUDE.md"
+  ln -s CLAUDE.md "$P/AGENTS.md"
+  out="$("$AI" -C "$P" pointers --write)"
+  assert "a cycle of links is reported as broken" contains 'CLAUDE.md: broken link to AGENTS.md' "$out"
+  rm "$P/CLAUDE.md" "$P/AGENTS.md"
 
   # The heading alone, over other text, is not the pointer.
   printf '# Claude\n\n## Shared abstractions\n\nWe like them.\n\n## Other\n\ndocs/architecture.md\n' >"$P/CLAUDE.md"

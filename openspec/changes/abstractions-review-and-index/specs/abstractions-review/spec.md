@@ -116,9 +116,10 @@ revmux task of its own that the loop never uses.
 - **THEN** the abstractions round and the loop still run in two different tasks, each named by the driver
 
 ### Requirement: A no-caller finding is triaged whatever list revmux puts it in
-The driver SHALL triage a no-caller finding, and a mismatch between an
-index entry and the code, that this change caused also when revmux moved it
-to the list of immaterial or pre-existing findings. This SHALL hold for
+The driver SHALL triage a no-caller finding, a mismatch between an index
+entry and the code, and a finding about the design's list of abstractions,
+that this change caused also when revmux moved it to the list of immaterial
+or pre-existing findings. This SHALL hold for
 every round that carries the lens, in the spec review and in the final
 review.
 
@@ -133,6 +134,10 @@ review.
 #### Scenario: An index mismatch the change caused, in the pre-existing list
 - **WHEN** a round lists as pre-existing an index entry that the change itself made wrong
 - **THEN** the driver triages it and updates the index in the change
+
+#### Scenario: A design without the list, called immaterial
+- **WHEN** a spec review round lists, as immaterial, that `design.md` has no list of the abstractions the change touches
+- **THEN** the driver triages it and adds the list
 
 #### Scenario: Dead code the change did not cause
 - **WHEN** such a list holds code that had no caller before the change

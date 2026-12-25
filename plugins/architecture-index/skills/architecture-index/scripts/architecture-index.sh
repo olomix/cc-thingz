@@ -62,7 +62,7 @@ entries() {
 }
 
 check() {
-  local rows name state path differences=0 count
+  local rows name state path differences=0
   rows="$(index_rows)" || return $?
   while IFS=$'\t' read -r name state path; do
     [[ -n $name ]] || continue
@@ -84,14 +84,16 @@ check() {
     esac
   done <<<"$rows"
   [[ $differences -eq 0 ]] || return 1
-  count="$(grep -c '^### ' <(sed -n '/^## Index$/,$p' "$ROOT/$INDEX") || true)"
-  printf 'current: every location of the index exists (%s headings under "## Index")\n' "$count"
+  printf 'current: every location of the index exists (%s entries)\n' \
+    "$(printf '%s\n' "$rows" | awk -F '\t' 'NF && !seen[$1]++ { n++ } END { print n + 0 }')"
 }
 
 # resolve <path> : the real file a path leads to through symbolic links,
 # or nothing when a link is broken.
 resolve() {
   local path=$1 target dir
+  # False for a dangling link and for a cycle, which would never end below.
+  [[ -e $path ]] || return 0
   while [[ -L $path ]]; do
     target="$(readlink "$path")"
     case $target in
@@ -140,7 +142,7 @@ instruction_file() {
 }
 
 pointers() {
-  local name kind real write=0 named="" seen="" config="$ROOT/openspec/config.yaml"
+  local name kind real write=0 named="" config="$ROOT/openspec/config.yaml"
   if [[ ${1:-} == --write ]]; then
     write=1
     shift
@@ -148,6 +150,8 @@ pointers() {
     # Without an index there is nothing to point at.
     index_rows >/dev/null || return 2
   fi
+  # The state is read again for each name, so a second name of a file that
+  # just got the pointer finds it there and writes nothing.
   for name in CLAUDE.md AGENTS.md; do
     IFS=$'\t' read -r name kind real < <(instruction_file "$name")
     case $kind in
@@ -155,7 +159,7 @@ pointers() {
       broken) printf '%s: broken link to %s\n' "$name" "$real" ;;
       outside) printf '%s: link out of the repository, to %s\n' "$name" "$real" ;;
       *)
-        if [[ $write -eq 1 && $seen != *"|$real|"* ]] &&
+        if [[ $write -eq 1 ]] &&
           { [[ $kind == none ]] || [[ $kind == mention && $named == *" $name "* ]]; }; then
           { printf '\n'; cat "$SKILL_DIR/assets/pointer.md"; } >>"$real"
           kind=pointer
@@ -166,7 +170,6 @@ pointers() {
             grep -nF "$INDEX" "$real" | sed 's/^/  /'
           fi
         fi
-        seen="$seen|$real|"
         ;;
     esac
   done

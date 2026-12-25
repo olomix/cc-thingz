@@ -85,11 +85,14 @@ The file is someone's own architecture document. Its content stays.
    then do part 4.
 4. After a no: stop, as in part 1. Write nothing.
 
-If the file already has a `## Index` heading that means something else,
-`ai.sh check` reports entries that are not yours. Do not rewrite that
-section: show the user what you found and ask.
-
 ### 3. An index exists (exit 0 or 1)
+
+First make sure that the section is this index. A document can have a
+`## Index` heading that means something else, such as a table of contents.
+Then `ai.sh entries` prints nothing while `ai.sh check` still exits 0, or
+`ai.sh check` prints `no location:` for headings that are not entries. In
+both cases do not rewrite the section and do not do part 4: show the user
+what you found and ask.
 
 1. Read what `ai.sh check` printed: `missing:` is a location that does not
    exist, `no location:` and `no path:` are entries without a usable

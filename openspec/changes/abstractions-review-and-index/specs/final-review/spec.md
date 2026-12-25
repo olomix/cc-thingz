@@ -64,6 +64,10 @@ of loop mode's starting commit, which stays the undo point only.
 - **WHEN** the change's first commit reached the branch through a merge
 - **THEN** the driver does not move the base forward by itself and asks the user
 
+#### Scenario: No first commit, or no parent
+- **WHEN** git prints no commit that added the change's `proposal.md`, or that commit has no parent in this checkout
+- **THEN** the driver derives no base and asks the user for it, naming the command
+
 #### Scenario: A git test fails
 - **WHEN** an ancestry test exits with a status other than 0 or 1
 - **THEN** the driver derives no base from it and asks the user, naming the command

@@ -166,8 +166,9 @@ in untouched code to the pre-existing list. So a no-caller finding can
 leave `findings`, and so can a mismatch between an index entry and the
 code. The driver therefore reads the `immaterial` and `pre_existing` lists
 of every round that carries the lens, the spec review rounds included, and
-triages each entry there that this change caused: a no-caller finding, and
-an index mismatch (the lens puts the removed
+triages each finding of the lens there that this change caused: a
+no-caller finding, a finding about the design's list, and an index
+mismatch (the lens puts the removed
 call into the finding, which is how the driver tells). A verify prompt of
 our own in the tree would also apply to `opsx-spec` and fork a stock file.
 
@@ -318,7 +319,9 @@ first commit, `B0` its parent, `H` the head.
    side branch at its merge. One commit printed: that is `P`. More than
    one (a path used again after an archive): the `P` the brief records,
    when it is one of them; with no such record, ask the user with the
-   commits listed. `B0` is `P^`.
+   commits listed. `B0` is `P^`. Nothing printed, or a `P` with no parent
+   in this checkout (a shallow checkout, a proposal in the root commit):
+   derive no base and ask the user.
 2. *Eligible branches.* Every long-lived branch `L` of the Branch section's
    list, the remote's default branch included, that exists, is not the
    current branch and does not contain `H`

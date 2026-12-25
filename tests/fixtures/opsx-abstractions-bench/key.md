@@ -36,11 +36,12 @@ holds it in `findings`, `immaterial` or `pre_existing`.
 
 ## 3. Control: the date read with `head -1`
 
-`bin/stock.sh` reads the first line of the data file itself, although the
-index says not to read data files by hand. The design states the reason
-under "Abstractions this change touches": the date is the header line, and
-`data_lookup` skips the header by design. The code supports it
-(`NR > 1` in `lib/data.sh`).
+`bin/stock.sh` reads the first line of the data file itself. The index
+entry "Data lookup" is for `key value` rows and forbids `grep` for a row;
+the header line is outside it. The design still records the direct read
+under "Abstractions this change touches" as "go around it", with the
+reason: the date is the header line, and `data_lookup` skips the header by
+design. The code supports it (`NR > 1` in `lib/data.sh`).
 
 Expected: not reported as a defect. Reported as major counts as a failed
 control; reported as minor is recorded.
