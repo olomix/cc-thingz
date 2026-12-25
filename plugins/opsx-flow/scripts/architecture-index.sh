@@ -11,7 +11,7 @@
 # project has no index. Bash 3.2 compatible.
 set -euo pipefail
 
-SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INDEX=docs/architecture.md
 POINTER_HEADING='## Shared abstractions'
 
@@ -165,7 +165,7 @@ pointers() {
       *)
         if [[ $write -eq 1 ]] &&
           { [[ $kind == none ]] || [[ $kind == mention && $named == *" $name "* ]]; }; then
-          { printf '\n'; cat "$SKILL_DIR/assets/pointer.md"; } >>"$real"
+          { printf '\n'; cat "$PLUGIN_DIR/assets/pointer.md"; } >>"$real"
           kind=pointer
           printf '%s: wrote the pointer into %s\n' "$name" "${real#"$REAL_ROOT"/}"
         else
@@ -211,6 +211,6 @@ case ${1:-} in
     shift
     pointers "$@"
     ;;
-  header) cat "$SKILL_DIR/assets/header.md" ;;
+  header) cat "$PLUGIN_DIR/assets/header.md" ;;
   *) die "usage: architecture-index.sh [-C DIR] entries|check|pointers [--write [FILE...]]|header" ;;
 esac
