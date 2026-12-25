@@ -34,7 +34,7 @@ linters.
 
 #### Scenario: The read-only rule is in the body
 - **WHEN** the profile body is read
-- **THEN** it forbids changes to files and to the repository's state, and forbids running tests, builds and linters
+- **THEN** it forbids changes to files and to the repository's state, forbids writing a file through a shell redirect, and forbids running tests, builds and linters
 
 ### Requirement: The lenses judge the plan, not its prose
 The lens `opsx-spec-architect` SHALL direct a reviewer to judge the design
@@ -74,14 +74,20 @@ revmux configuration it had before this capability.
 
 ### Requirement: Spec review rounds keep the user's task archive
 The driver SHALL read the task archive root that revmux resolves without the
-shipped tree, and SHALL pass it as an absolute `--tasks-dir` on every revmux
-command of a spec review round, so that the spec review and the final review
-of one change share one archive.
+shipped tree, and SHALL pass it as an absolute `--tasks-dir` on every
+command of a spec review round that accepts that option, so that the spec
+review and the final review of one change share one archive. The revmux
+skill's preflight accepts no such option and SHALL get the configuration
+directory and the profile only.
 
 #### Scenario: The user keeps the archive outside the repository
 - **WHEN** the user's revmux configuration sets a task archive root
-- **THEN** every spec review command carries that root as `--tasks-dir`
+- **THEN** `revmux config`, `revmux new`, the launch and the task inventory of a spec review round carry that root as `--tasks-dir`
 - **AND** the spec review creates no task directory under the repository's `.revmux/`
+
+#### Scenario: The preflight
+- **WHEN** the driver runs the revmux skill's preflight for a spec review round
+- **THEN** the command carries the profile and `--config-dir` and no `--tasks-dir`
 
 #### Scenario: No archive root is configured
 - **WHEN** no configuration sets a task archive root
@@ -92,8 +98,9 @@ Before the first spec review round of a run the driver SHALL confirm that
 `revmux config` succeeds with the shipped tree and lists the profile
 `opsx-spec`, and that `revmux config` succeeds without the shipped tree. If
 either fails, the driver SHALL NOT start the round and SHALL ask the user,
-naming the cause. If the project's own `.revmux/` supplies the profile or a
-shipped lens's name, the driver SHALL name that file in the report.
+naming the cause. If the project layer the round runs with supplies the
+profile or a shipped lens's name, the driver SHALL name that file in the
+report.
 
 #### Scenario: The profile does not resolve
 - **WHEN** `revmux config` with the shipped tree fails or does not list `opsx-spec`
@@ -105,16 +112,21 @@ shipped lens's name, the driver SHALL name that file in the report.
 - **THEN** the driver starts no review round and asks the user, naming the profile and the missing lenses
 
 #### Scenario: The project overrides a shipped file
-- **WHEN** the project's `.revmux/` holds a profile `opsx-spec` or a lens with a shipped lens's name, and both configurations resolve
+- **WHEN** the project's `.revmux/` holds a profile `opsx-spec` or a lens with a shipped lens's name, the branch does not change `.revmux/`, and both configurations resolve
 - **THEN** the round runs with the project's file
 - **AND** the final report names the overridden file
+
+#### Scenario: The branch adds an override
+- **WHEN** the branch under review adds or changes such a file under `.revmux/`, so that the round runs from the merge base's project layer
+- **THEN** the report says that the branch's file was not used
 
 ### Requirement: A shipped tree inside the reviewed checkout is trusted only when unchanged
 When the shipped tree lies inside the repository under review, the driver
 SHALL compare the tree with the merge base of the branch. An unchanged tree
 SHALL be used without a question and named in the report. A changed tree
-SHALL become one question to the user per run: review with the branch's tree
-or with the merge base's.
+SHALL become one question to the user per run: review with the branch's
+tree, stop the run, or, when the merge base holds the profile, review with
+the merge base's tree.
 
 #### Scenario: The plugin is installed from the reviewed repository and the tree is unchanged
 - **WHEN** the shipped tree is inside the repository and does not differ from the merge base
@@ -124,6 +136,10 @@ or with the merge base's.
 #### Scenario: The branch changes the shipped tree
 - **WHEN** the shipped tree is inside the repository and differs from the merge base
 - **THEN** the driver asks the user once which tree to review with, before the first round
+
+#### Scenario: The branch adds the shipped tree
+- **WHEN** the shipped tree differs from the merge base and the merge base has no profile `opsx-spec` at that path
+- **THEN** the question offers the branch's tree and stopping the run, and does not offer the merge base's tree
 
 #### Scenario: The plugin is installed elsewhere
 - **WHEN** the shipped tree is outside the repository under review
@@ -162,6 +178,12 @@ design instructions; an existing one SHALL be revised.
 #### Scenario: A heading without a decision
 - **WHEN** `design.md` has an "Architecture decision" section that names none of the three outcomes, or cites no repository path
 - **THEN** the driver completes the section and commits it before the first round
+- **AND** the driver asks the user for no confirmation of that write
+
+#### Scenario: The decision is under another heading
+- **WHEN** an existing `design.md` states one of the three outcomes with a repository path in a section that is not named "Architecture decision"
+- **THEN** the driver changes nothing in it
+- **AND** the scope of every round names that section by its own name
 
 #### Scenario: The added decision is a refactor outside the scope
 - **WHEN** the decision the driver adds is "refactor first" beyond what the original prompt asked for
@@ -189,7 +211,12 @@ round or the apply step while the command fails.
 
 #### Scenario: A repair with more than one valid form
 - **WHEN** strict validation reports a problem that two different repairs would settle, or whose repair changes the scope
-- **THEN** the driver gets a decision as for a non-obvious finding, and validates again after it
+- **THEN** the driver asks the user, also inside agterm, because the failing edits are not committed and a council needs a clean tree
+- **AND** the driver repairs, validates again and commits after the answer
+
+#### Scenario: Artifacts edited in step 11
+- **WHEN** a fix in the triage that follows the final review edits an artifact
+- **THEN** the driver runs strict validation before it commits that fix
 
 #### Scenario: Advisory output
 - **WHEN** strict validation exits zero and prints informational lines
@@ -211,6 +238,10 @@ SHALL NOT be written without a decision.
 #### Scenario: The skill proposes more than the fix
 - **WHEN** the update skill proposes a revision that the accepted finding or decision does not call for
 - **THEN** the driver does not write that revision and queues it as a non-obvious question
+
+#### Scenario: A fix needs an artifact that has no file
+- **WHEN** an accepted fix needs an artifact of the change that has no file yet
+- **THEN** the driver creates that file from the schema's instructions for the artifact, after any skip marker is settled, and revises the existing artifacts in the same commit
 
 #### Scenario: The update skill is not installed
 - **WHEN** the `openspec-update-change` skill is not available
@@ -273,13 +304,23 @@ SHALL be run again and SHALL NOT count.
 - **THEN** the driver runs that round again
 - **AND** the degraded run does not count as the first round or as the recheck
 
+### Requirement: A reviewer whose model is gone is the user's question
+When a spec review round ends degraded and the reason names a model, the
+driver SHALL ask the user at once, and SHALL run the round again only after
+the answer.
+
+#### Scenario: A retired model
+- **WHEN** a reviewer degrades and its reason says that the model the profile names does not exist or is not available
+- **THEN** the driver asks the user before any rerun and names the model and the profile file
+
 ### Requirement: A blocker of the recheck is decided, never fixed on the spot
 In the triage of the recheck the driver SHALL first reject invalid
 findings. Every major or critical finding that remains SHALL be a question
 for the council, or for the user where no council can run, also when one
 fix is visible and also when the finding recurs. Each option of that
-question SHALL be a concrete fix that says whether a review follows it. The
-apply step SHALL NOT start before the decision is applied.
+question SHALL be a concrete fix that says whether a review follows it; a
+fix outside the options that says nothing SHALL be followed by a review. The
+apply step SHALL NOT start before every such decision is applied.
 
 #### Scenario: A major with one visible fix
 - **WHEN** the recheck returns a major finding that the triage does not reject and that has one visible fix
@@ -290,20 +331,29 @@ apply step SHALL NOT start before the decision is applied.
 - **WHEN** the triage rejects every major and critical finding of the recheck
 - **THEN** the driver asks nothing about them and goes on as after a recheck with minors only
 
-#### Scenario: The decision is a fix followed by apply
-- **WHEN** the decision is an option that ends with "then apply"
-- **THEN** the driver applies the fix, commits it, and goes on to apply
+#### Scenario: Every decision is a fix followed by apply
+- **WHEN** every decision of the recheck's triage ends with "then apply"
+- **THEN** the driver applies the fixes, commits them, and goes on to apply
+
+#### Scenario: A custom fix without a sequel
+- **WHEN** the council returns a fix of its own, or the user types one, and it does not say what follows
+- **THEN** the driver treats it as "then review the fix"
 
 ### Requirement: A decision can ask for one last review round
-When the decision on a blocker is a fix followed by a review, the driver
-SHALL apply the fix, commit it and run one more round on the fix commits.
-That round SHALL be the last of the spec review: a major or critical
-finding it returns and the triage does not reject SHALL go to the user,
-with fixes and "stop the run" as the options and no further review.
+The driver SHALL apply every decision of the recheck's triage before it
+chooses the next step. If any of them is a fix followed by a review, it
+SHALL run one more round over all fix commits since the recheck. That round
+SHALL be the last of the spec review: a major or critical finding it
+returns and the triage does not reject SHALL go to the user, with fixes and
+"stop the run" as the options and no further review.
 
 #### Scenario: The decision asks for a review
-- **WHEN** the decision is an option that ends with "then review the fix"
+- **WHEN** the one decision of the triage ends with "then review the fix"
 - **THEN** the driver applies that fix, commits it, and runs one round whose scope is that commit
+
+#### Scenario: Two blockers with different sequels
+- **WHEN** one decision ends with "then apply" and another ends with "then review the fix"
+- **THEN** the driver applies both fixes and runs one round whose scope is every fix commit since the recheck
 
 #### Scenario: The last round returns a major finding
 - **WHEN** the round a decision asked for returns a major finding that the triage does not reject

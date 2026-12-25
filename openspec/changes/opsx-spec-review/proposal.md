@@ -4,10 +4,10 @@
 
 The spec review of opsx-flow (step 3) runs the revmux `expert` profile: two
 reviewers at `xhigh`, each with eight lenses written for code. On the last
-change, `council-readonly-dirs`, that took five rounds of 23–34 minutes and
-about 32M tokens, the rounds after the first found only minors (many of them
-in text an earlier fix wrote), and no finding in any round asked whether the
-design was right. The stock `architecture` lens forbids that question, and
+change, `council-readonly-dirs`, that took eight rounds of 20–34 minutes,
+202 minutes and about 47M tokens in all. The rounds after the first found
+only minors (many of them in text an earlier fix wrote), and no finding in
+any round asked whether the design was right. The stock `architecture` lens forbids that question, and
 `bugs`, `comments` and `quality` look for code that does not exist yet.
 
 A replay of round 1 on the same proposal with a draft profile written for a
@@ -44,7 +44,8 @@ all three known majors. This change ships that profile and shortens the loop.
   finding of the recheck that the triage does not reject is never fixed on
   the spot: it becomes a question for the council or the user whose options
   are fixes, each followed by apply or by one last review. Apply never
-  starts with such a finding open.
+  starts with such a finding open. A degraded round whose reason names a
+  model is a question to the user at once.
 - Triage merges findings that name the same failure and the same remedy at
   different places, with the highest severity among them.
 - The "Keep going" row for the launcher's exit 3 recovers an archived
@@ -75,9 +76,10 @@ None.
 ## Impact
 
 - `plugins/opsx-flow/skills/opsx-flow/SKILL.md`: the authorization
-  paragraph, steps 1, 3, 4, 5 and 6, the validation gate in steps 8 and 10,
-  the triage and recurrence rules, the step that runs after a council
-  decision, and "Keep going".
+  paragraph, steps 1, 3, 4, 5 and 6, the validation gate in steps 8, 10 and
+  11, the triage and recurrence rules, the step that runs after a council
+  decision, "Review timeout" and "Keep going". One line of
+  `council-rules.md`: the sequel of a `CUSTOM` outcome.
 - New files under `plugins/opsx-flow/skills/opsx-flow/revmux/`: the profile
   and the two lenses.
 - `tests/opsx-flow_test.sh`: checks of the shipped tree and of the skill
