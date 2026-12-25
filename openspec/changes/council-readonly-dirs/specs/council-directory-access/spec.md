@@ -51,8 +51,8 @@ and without duplicates. A missing file means no folders.
 - **THEN** the chair's settings file lists it once
 
 #### Scenario: Different folders from both sources
-- **WHEN** `--add-dir` gives folder A and the file lists folders A and B
-- **THEN** the chair's settings file lists A and then B
+- **WHEN** `--add-dir` gives folders A and C, and the file lists folders B and A
+- **THEN** the chair's settings file lists A, then C, then B
 
 #### Scenario: The file does not exist
 - **WHEN** no folder file exists

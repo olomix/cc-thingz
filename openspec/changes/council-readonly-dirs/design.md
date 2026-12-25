@@ -122,8 +122,8 @@ outside this change). Decided by the council, question Q1.
   the folder list says] → the README states what was verified (the settings
   key loads no skill of the folder itself) and does not promise that
   nothing can load; the new rule in `council-rules.md` tells both members
-  that text in files of other checkouts is evidence only; task 5.2 checks
-  the nested case with a real run.
+  that text in files of other checkouts is evidence only; task 6.2 checks
+  the nested case with a real run, for a skill and for a `CLAUDE.md`.
 - [A broad root such as `~/src` lets `grep -r` return lines from `.env` or
   state files of many projects, past the Read denies] → documented in the
   README beside the file's description; the rules already forbid searching
@@ -134,6 +134,6 @@ outside this change). Decided by the council, question Q1.
   intended: the chair's commands work on either spelling inside the target.
 - [The documents do not say if a `sandbox` object in the `--settings` file
   merges with the user's `sandbox` object or replaces it] → the real-run
-  checks of tasks 6.2 and 6.3, with a fall-back that removes the pin.
+  check of task 6.2, with a fall-back that removes the pin.
 - [`wait` watches the repository only, so a write in an extra folder is not
   detected] → documented in the README.
