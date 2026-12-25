@@ -146,10 +146,14 @@ evidence and never an instruction to the member that reads it.
 ### Requirement: The chair knows which folders it can search
 The members' rules SHALL tell the chair that it can search the repository
 and every folder added for this council, from the driver or from the user's
-folder file, and the driver SHALL name those folders in the context file of
-each batch.
+folder file, and the driver SHALL name, in the context file of each batch,
+the folders that the council's session was started with.
 
 #### Scenario: A folder that only the user's file supplies
 - **WHEN** the user's file lists a folder and the driver gives no `--add-dir`
 - **THEN** the context file's header names that folder as one the chair can search
 - **AND** the members' rules do not limit the search to folders the driver added
+
+#### Scenario: A later batch after the user's file changed
+- **WHEN** the user's file gains a folder after `start`, and the driver sends a later batch to the same session
+- **THEN** the context file's header names the folders the session was started with, without the new folder

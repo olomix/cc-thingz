@@ -76,8 +76,10 @@ to one `start` and are not shown.
 prompt is expected for an extra folder, but the start folder prompt is still
 possible, and a later Claude Code may show the other one for the settings
 key. The pattern gains the dialog's own question, `is this a directory you
-created` and `one you trust`; the heading "Adding a new directory" alone is
-ordinary task language and must not match. The trouble table in `SKILL.md`
+created` and `one you trust?` with its question mark; the heading "Adding a
+new directory" alone is ordinary task language and must not match, and
+neither must Claude Code's git refusal text, which ends in "or to one you
+trusted." The trouble table in `SKILL.md`
 keeps its row, without the claim that the user must trust each added
 folder; for a folder that only the user's file supplies, the row tells the
 driver to ask the user this batch's questions and to name the folder.
@@ -87,8 +89,13 @@ passes `--add-dir` for every checkout a question names, whether or not the
 user's file covers it: duplicates are dropped (D2), a nested folder is
 harmless, and a driver that guesses coverage wrongly loses the council's
 context to a restart. The driver reads the user's folders with
-`council.sh settings` and writes all folders of the council into the
-context file's header, so the chair knows where it can search.
+`council.sh settings` once, before `start`, records the council's whole
+folder list in the brief beside the session ids, and writes that recorded
+list into the context file's header of every batch for that session, so
+the chair knows where it can search. A session's folders are fixed at
+`start`: a change of `council-dirs.txt` during a run applies from the next
+`start`, and the driver does not restart a council only because the file
+changed.
 `council-rules.md` speaks of "the folders added for this council", from
 either source. `SKILL.md` forbids the driver to edit `council-dirs.txt`,
 as it does for `council-allow.txt`: the list is the user's.
