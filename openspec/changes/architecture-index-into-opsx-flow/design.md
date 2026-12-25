@@ -134,7 +134,9 @@ resolved path and does not change.
 2. Status 0: the project has an index. Each printed line is an entry's
    name and, after a tab, one of its `Location` paths. An entry with no
    usable location prints its name with an empty path: such a line matches
-   nothing. Match the other paths with the paths the change touches (the
+   nothing. Match the other paths with the paths the change touches by
+   today's rule, which stays as it is: a location matches when it
+   contains, or is contained in, a touched path (the
    rule for those paths stays: `git diff --no-renames --name-only` for an
    abstractions round, the paths the artifacts name for a spec review
    round) and put the file and the matching entries' names into the scope.
@@ -147,8 +149,8 @@ resolved path and does not change.
    know whether the project has an index. Do not read the file by hand in
    its place. The scope names no entries, the round runs by search, and the
    Report names the failure; it does not say "no index". This case takes
-   precedence over the two older rules of the main spec that speak of "a
-   project with an index": they hold when the lookup worked.
+   precedence over the older rules of the main spec for a project with an
+   index and for a project without one: they hold when the lookup worked.
 
 Step 1 uses the same command to decide whether to ask for an index task:
 status 0, ask for it under the existing condition; status 2, do not; any
@@ -159,10 +161,12 @@ branches, with their suite checks: the scope of a spec review round names
 the section "Abstractions this change touches" of `design.md`, also
 without an index; and the driver never creates the file and never adds the
 section to a document that has none. The sentence "Read the index
-yourself" is removed. In the suite, the two assertions that check the
-definition in words ("an index is a section", "the index is never
-created" keeps its second half) give way to checks of the command, the
-meaning of each status and the empty-path rule.
+yourself" is removed. In `tests/opsx-flow_test.sh`, two assertions encode
+the definition in words and give way to checks of the command, the meaning
+of each status and the empty-path rule: "step 1 asks for an index task
+only with an index" and "an index is a section". The assertions "the index
+is never created" and "the scope of a plan names the design's list" stay
+unchanged, and one new assertion pins the two-way containment rule.
 
 Alternative: *a new command that takes the changed paths and prints the
 matching entries.* It would move the match into the script, with tests.
@@ -194,9 +198,9 @@ paths from prose, and the user asked for the existing command. Not now.
 
 - [`${CLAUDE_PLUGIN_ROOT}` is not replaced in a skill text as
   `${CLAUDE_SKILL_DIR}` is] → `plugins/fsnotes/skills/fsnotes/SKILL.md`
-  uses it today. Task 3.1 checks it in a loaded skill of this session
-  before the suite is trusted.
-- [A moved file breaks a reference that no test reads] → task 1.5 greps
+  uses it today. Task 1.1 checks it in a loaded skill of this session
+  before any file moves.
+- [A moved file breaks a reference that no test reads] → task 1.6 greps
   the repository for every old path.
 - [A run of opsx-flow in progress in another session reads files that
   move] → the plugin loads in place; the owner starts this change when no

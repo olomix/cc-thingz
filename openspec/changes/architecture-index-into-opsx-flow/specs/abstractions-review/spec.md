@@ -9,7 +9,8 @@ the entries and their locations, with the `entries` command of the script
 `docs/architecture.md` by itself. The script's status for a missing index
 SHALL mean a project without an index and SHALL NOT stop the run. Any
 other failure SHALL take precedence over the rules for a project with an
-index: no entries, and the failure named in the report.
+index and for one without: no entries, and the failure named in the
+report in place of a statement that there is no index.
 
 #### Scenario: The entries come from the script
 - **WHEN** the driver prepares the scope of a round in a project with an index
