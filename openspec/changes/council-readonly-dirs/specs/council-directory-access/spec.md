@@ -157,3 +157,33 @@ the folders that the council's session was started with.
 #### Scenario: A later batch after the user's file changed
 - **WHEN** the user's file gains a folder after `start`, and the driver sends a later batch to the same session
 - **THEN** the context file's header names the folders the session was started with, without the new folder
+
+### Requirement: The chair's git uses no bare repository that it finds by itself
+`council.sh start` SHALL start the chair with `safe.bareRepository`
+set to `explicit` in git's command scope, as one more
+`GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_VALUE_<n>` pair after the pairs that
+the environment of the chair's pane already holds, and SHALL set no
+other git configuration. It SHALL NOT start the chair when
+`GIT_CONFIG_COUNT` of that environment is not empty and not a decimal
+number without a leading zero.
+
+#### Scenario: No pair in the environment
+- **WHEN** the chair's launch line runs with `GIT_CONFIG_COUNT` unset or empty
+- **THEN** the chair starts with `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.bareRepository` and `GIT_CONFIG_VALUE_0=explicit`
+
+#### Scenario: The environment already holds a pair
+- **WHEN** the chair's launch line runs with `GIT_CONFIG_COUNT=1` and a pair 0
+- **THEN** the chair starts with `GIT_CONFIG_COUNT=2`, pair 0 unchanged, and `safe.bareRepository=explicit` as pair 1
+
+#### Scenario: A count that is not a plain number
+- **WHEN** the chair's launch line runs with `GIT_CONFIG_COUNT` set to `abc`, `-1`, `00` or `01`
+- **THEN** the chair does not start, and the pane shows a line that names `GIT_CONFIG_COUNT`
+
+#### Scenario: A bare repository inside a checkout
+- **WHEN** git runs with the chair's environment in a directory that has the layout of a bare repository
+- **THEN** `git log` fails and names `safe.bareRepository`
+- **AND** `git log` in an ordinary repository succeeds
+
+#### Scenario: Codex is not affected
+- **WHEN** the driver runs `council.sh start`
+- **THEN** Codex's launch command holds no `GIT_CONFIG` text

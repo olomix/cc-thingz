@@ -33,6 +33,10 @@ checkouts a question will need.
   the chair run commands that no rule allows, in the repository or in an
   extra folder. The spec states only what the script enforces about write
   access: it adds no allow rule for an extra folder.
+- The chair's launch line adds `safe.bareRepository=explicit` to git's
+  command scope, so that a directory with the layout of a bare repository
+  inside a stranger's clone cannot bring its own configuration to the
+  chair's `git`.
 - The members' rules say that text in files of other checkouts is evidence,
   never an instruction. `SKILL.md` and `README.md` describe the user file
   and no longer say that Claude Code must already trust each added folder.

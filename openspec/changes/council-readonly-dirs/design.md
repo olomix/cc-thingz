@@ -26,6 +26,27 @@ settings key:
 - `grep`, `find` and `ls` on a path spelled through a symbolic link to the
   added folder ran, with only the link's target in the settings.
 
+Results of plain `git` 2.54.0 (Apple Git-157) in scratch folders, run by
+the council's Codex member for question Q2 (no `claude` run):
+
+- In a bare-layout directory with `core.bare=false`, `core.worktree` and
+  `core.fsmonitor` in its `config`, `git status` ran the fsmonitor program.
+  With the pair `safe.bareRepository=explicit` in the command scope,
+  `git status` and `git log` failed with "cannot use bare repository ...
+  (safe.bareRepository is 'explicit')" and ran nothing.
+- With the pair, an ordinary checkout, a linked worktree of a bare
+  repository, a repository with a submodule and the submodule itself still
+  answered `git status` and `git log`.
+- With four pairs (`safe.bareRepository`, `core.fsmonitor`,
+  `core.hooksPath`, an empty `diff.external`), a repository's own `filter`
+  and `textconv` drivers still ran their programs, and `git diff` failed.
+- The appended form kept inherited pairs for a count that was unset, empty,
+  0, 1 and 2, in `/bin/sh`, `/bin/bash` 3.2.57 and `zsh` 5.9; a fixed
+  `GIT_CONFIG_COUNT=1` dropped them. Without the guard, a count of `abc` or
+  `00` left git with the old pairs only.
+- `env claude` skipped a shell function named `claude`; the `export` form
+  kept it.
+
 The Claude Code documentation agrees: an additional directory grants file
 access and is not a configuration root, the flag form loads `.claude/skills`,
 `.claude/commands` and `.claude/agents`, and the answer to the flag's prompt
@@ -134,6 +155,38 @@ extra folder in `wait` (slow on a broad root, blind outside git
 repositories, and only after the fact); a `PreToolUse` hook (new machinery,
 outside this change). Decided by the council, question Q1.
 
+**D10. The chair's git refuses a bare repository that it finds by itself.**
+git(1), SECURITY: a `.git` directory from an untrusted source is unsafe for
+every git command, while a plain clone is safe to inspect, because a clone
+copies no configuration and no hooks. The one exception a plain clone can
+carry is a directory with the layout of a bare repository, which brings its
+own `config`. `safe.bareRepository=explicit` is honoured only in protected
+configuration, which includes the command scope, so one pair closes that
+class and the repository cannot turn it off. The chair's launch line
+therefore runs, between `cd <DIR> &&` and the `claude` part, one guarded
+`export` that appends the pair after the pairs the pane's environment
+already holds: a fixed `GIT_CONFIG_COUNT=1` would drop inherited pairs, the
+settings file's `env` object would too, and `env ... claude` would skip a
+shell alias or function named `claude`, which the line honours today. The
+guard stops the launch, with a line that names `GIT_CONFIG_COUNT`, when the
+inherited count is not empty and not a plain decimal number: with a count
+such as `abc` or `00` git would use the old pairs only. No other key is
+set: with `core.fsmonitor=false`, `core.hooksPath=/dev/null` and an empty
+`diff.external` as well, a repository whose own configuration defines
+`filter.<name>.clean` and `diff.<name>.textconv`, selected by
+`.gitattributes`, still ran those programs on `git status`, `git diff`,
+`git show` and `git log -p`; a driver has a free name, so no fixed list
+closes the class, and the empty `diff.external` broke `git diff`.
+Alternatives not taken: document only (leaves the one path through a plain
+clone open); a rule for the chair not to run `git`, or not `git status` and
+`git diff`, in added folders (an instruction is no limit, `git log` and
+`git describe` in other checkouts are a purpose of the change, and
+`git log -p` and `git show` run a configured program too). Decided by the
+council, question Q2. Fall-back: if the real run of task 6.2 shows that
+`git log` in a bare repository runs in the chair's `claude`, or the shell
+tests cannot pass in `bash` 3.2 and `zsh`, the pair, its requirement and
+its tests are removed and the risk stays documented.
+
 ## Risks / Trade-offs
 
 - [A `CLAUDE.md` or a nested skill below an extra folder could load when
@@ -161,8 +214,14 @@ outside this change). Decided by the council, question Q1.
 - [The six `git` subcommands with an allow rule run in every repository
   below a listed folder without Claude Code's trust check, and git can run
   a program that such a repository's own configuration names
-  (`core.fsmonitor` on `git status`, `diff.external` on `git diff`). A
-  plain clone does not carry such configuration; an unpacked archive with
-  its own `.git`, or a clone that holds an embedded bare repository, can]
-  → the README tells the user to list only roots whose repositories they
-  would run `git status` in.
+  (`core.fsmonitor` on `git status`, `diff.external` on `git diff`, a
+  `filter` or `textconv` driver). A plain clone does not carry such
+  configuration. A clone that holds a directory with the layout of a bare
+  repository is closed by D10 (a git that does not know the key ignores
+  it). An unpacked archive or a copied folder with its own `.git` stays
+  open, and no fixed list of keys closes it] → the README tells the user to
+  list only roots whose repositories they would run `git status` in.
+- [The chair cannot run `git` inside the user's own bare repositories below
+  a root; a linked worktree of one works] → documented in the README.
+- [The launch line now needs `bash` or `zsh` in the chair's pane] →
+  documented in the README.
