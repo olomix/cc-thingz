@@ -140,7 +140,8 @@ review.
 
 ### Requirement: The abstractions round runs again only for a relevant fix
 After every abstractions round the driver SHALL record in the brief the
-commit the round reviewed and the head after the triage of that round. At
+commit the round reviewed and, once every fix of its triage is committed,
+the head after that triage. At
 each later entry into the final review and after each end of its loop, it
 SHALL run the round again, once for all commits since that head, only when
 one of them changes a shared abstraction's contract, or adds, removes or
@@ -153,6 +154,10 @@ changes a use or a bypass of one, or when it cannot rule that out.
 #### Scenario: The round's own fixes
 - **WHEN** the triage of an abstractions round commits a replacement of a bypass
 - **THEN** that commit is before the recorded head, and does not by itself start another abstractions round
+
+#### Scenario: The record waits for the user's fix
+- **WHEN** a gating finding of an abstractions round waits for the user's answer
+- **THEN** the head after the triage is recorded only after the fix the user approved, or the edit that records the finding as open, is committed
 
 #### Scenario: A verification fix that touches no abstraction
 - **WHEN** the verification after the final review commits a fix that touches no abstraction, and the final review runs again
@@ -180,13 +185,14 @@ changes a use or a bypass of one, or when it cannot rule that out.
 
 ### Requirement: A gating fix of a later abstractions round goes back through the loop
 When an abstractions round that ran after the loop leads to a fix of a
-critical or major finding, and the loop ended at a round with no gating
-finding below its fifth round, the loop SHALL resume with its next round.
+critical or major finding, and the loop ended below its fifth round at a
+round with no gating finding that was not the confirming round of the
+executed-text batch, the loop SHALL resume with its next round.
 Accepted minor findings of such a round SHALL be fixed and SHALL start no
 round. Step 11's triage SHALL apply to every abstractions round.
 
 #### Scenario: A major after a clean loop
-- **WHEN** the loop ended clean after its second round, and the abstractions round after it leads to a fix of a major finding
+- **WHEN** the loop ended clean after its second round, which was not a confirming round, and the abstractions round after it leads to a fix of a major finding
 - **THEN** the loop runs its third round over the whole implementation, and the test for an abstractions round is made again when it ends
 
 #### Scenario: Minors only
@@ -195,14 +201,23 @@ round. Step 11's triage SHALL apply to every abstractions round.
 
 ### Requirement: With no loop round left, the user decides a gating abstraction finding
 When the loop ended at its fifth round, at a repeated finding, at fixes that
-grew the change, or at the confirming round of the executed-text batch, the
-abstractions round after it SHALL still run when the range qualifies. For a
-critical or major finding of it the driver SHALL edit nothing and SHALL ask
-the user, not the council.
+grew the change, or at the confirming round of the executed-text batch,
+the abstractions round after it SHALL still run when the range qualifies.
+The driver SHALL find out how the loop ended before it triages that round,
+and for a critical or major finding it does not reject SHALL edit nothing
+and SHALL ask the user, not the council.
 
 #### Scenario: After the fifth round
 - **WHEN** the loop ended at its fifth round and the abstractions round after it returns a major finding
 - **THEN** the driver asks the user, with these options: fix it with verification as the only check, leave it and record it as open, or stop the run
+
+#### Scenario: A clean confirming round below five
+- **WHEN** the loop ended at a clean confirming round of the executed-text batch, as its second round, and the abstractions round after it returns a major finding
+- **THEN** the loop does not resume, and the driver asks the user
+
+#### Scenario: An obvious major with no loop round left
+- **WHEN** no loop round is left and the abstractions round returns a major finding with one obvious fix
+- **THEN** the driver does not fix it and does not send it to the council: the user decides
 
 #### Scenario: The finding is left
 - **WHEN** the user chooses to leave a bypass
@@ -312,7 +327,7 @@ on a decision that is still open.
 - **THEN** the question says that a round of the loop reviews the fix
 
 #### Scenario: A major finding after a clean loop
-- **WHEN** the finding is major and the loop ended clean below five rounds
+- **WHEN** the finding is major and the loop ended below five rounds at a clean round that is not the confirming round of the executed-text batch
 - **THEN** the question says that a round of the loop reviews the fix
 
 #### Scenario: Another gating finding is undecided

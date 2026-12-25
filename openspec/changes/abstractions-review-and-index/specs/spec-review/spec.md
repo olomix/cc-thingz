@@ -127,8 +127,8 @@ When the shipped tree lies inside the repository under review, the driver
 SHALL compare the tree with the base of the implementation before every
 round of a shipped profile. An unchanged tree SHALL be used without a
 question and named in the report. A changed tree SHALL become a question to
-the user: review with the branch's tree, stop the run, or, when the merge
-base holds the profile the round runs, review with the merge base's tree.
+the user: review with the branch's tree, stop the run, or, when the base
+holds the profile the round runs, review with the base's tree.
 
 #### Scenario: The plugin is installed from the reviewed repository and the tree is unchanged
 - **WHEN** the shipped tree is inside the repository and does not differ from the base of the implementation
@@ -136,12 +136,12 @@ base holds the profile the round runs, review with the merge base's tree.
 - **AND** the report says that the tree came from the reviewed checkout
 
 #### Scenario: The branch changes the shipped tree
-- **WHEN** the shipped tree is inside the repository and differs from the merge base
+- **WHEN** the shipped tree is inside the repository and differs from the base of the implementation
 - **THEN** the driver asks the user once which tree to review with, before the first round
 
 #### Scenario: The branch adds the shipped tree
-- **WHEN** the shipped tree differs from the merge base and the merge base does not hold the profile the round runs at that path
-- **THEN** the question offers the branch's tree and stopping the run, and does not offer the merge base's tree
+- **WHEN** the shipped tree differs from the base of the implementation and that base does not hold the profile the round runs at that path
+- **THEN** the question offers the branch's tree and stopping the run, and does not offer the base's tree
 
 #### Scenario: The plugin is installed elsewhere
 - **WHEN** the shipped tree is outside the repository under review
@@ -152,19 +152,19 @@ base holds the profile the round runs, review with the merge base's tree.
 - **THEN** the driver uses the branch's tree again and does not ask a second time
 
 #### Scenario: The run itself changed the tree
-- **WHEN** the tree was equal to the merge base at the spec review, and the apply step of the same run changed a shipped lens
+- **WHEN** the tree was equal to the base at the spec review, and the apply step of the same run changed a shipped lens
 - **THEN** the driver asks the user before the abstractions round of the final review
 
-#### Scenario: The merge base's tree was chosen and lacks the later profile
-- **WHEN** the user chose the merge base's tree for the spec review and that tree has no profile `opsx-impl-abstractions`
+#### Scenario: The base's tree was chosen and lacks the later profile
+- **WHEN** the user chose the base's tree for the spec review and that tree has no profile `opsx-impl-abstractions`
 - **THEN** the driver asks again before the abstractions round, with the branch's tree and stopping the run as the options
 
-#### Scenario: The worktree of the merge base
-- **WHEN** the merge base's tree is in use
+#### Scenario: The worktree of the base
+- **WHEN** the base's tree is in use
 - **THEN** its temporary worktree stays until the last round of a shipped profile in the run, and is removed on every exit
 
 #### Scenario: Work on a long-lived branch
-- **WHEN** the change was committed on a long-lived branch, where the merge base is the head itself
+- **WHEN** the change was committed on a long-lived branch, where the merge base of the branch is the head itself
 - **THEN** the comparison still uses the base of the implementation, and a tree the change edited is seen as changed
 
 ### Requirement: A reviewer whose model is gone is the user's question

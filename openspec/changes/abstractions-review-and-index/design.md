@@ -188,19 +188,20 @@ What is done again before the first round of each shipped profile
 comparison also before every later round of a shipped profile, since a fix
 of the run can change a shipped lens between two abstractions rounds:
 
-- the comparison of the tree with the base of the implementation (D5). The
-  merge base of the branch is the wrong commit for work on a long-lived
-  branch, where it is the head itself. Local plugins load in
+- the comparison of the tree with the base of the implementation (D5).
+  Today's text compares with the merge base of the branch, which for work
+  on a long-lived branch is the head itself. Local plugins load in
   place, so the apply step of the same run can change a shipped lens after
   the spec review compared the tree. A tree that was unchanged and now
   differs is a question to the user, as a changed tree is at step 3;
 - that `revmux config` with the tree lists that profile, that a plain
   `revmux config` succeeds, and the preflight for that profile;
-- when the merge base's tree is in use: that it holds that profile. A merge
+- when the base's tree is in use (the third option of the question for a
+  changed tree, in a worktree of the base): that it holds that profile. A
   base without it cannot serve the round: the driver asks again, with the
   branch's tree and stopping the run as the options.
 
-The temporary worktree of a chosen merge base lives until the last round
+The temporary worktree of a chosen base lives until the last round
 of a shipped profile in the run, and is removed on every exit of the run.
 Today's text removes it when the spec review ends; that sentence and its
 suite check change.
@@ -243,20 +244,30 @@ the loop, and a gating fix it leads to goes back through the loop.
     the stops alike, the driver tests the range since the post-triage head
     with the rerun rule. When the end asked the user, it does so after the
     answer, and only if the run goes on. If the range qualifies, one
-    abstractions round runs over all commits of that range, step 11
-    triages it, and the two records are written again. Then:
-    - *The loop ended clean and below five rounds.* A fix of a gating
-      finding of that abstractions round is a gating fix like any other:
-      loop mode resumes with the next round of the same count, cumulative
-      from the base, with all its rules. When the loop ends again, step 12
-      is done again. Accepted minors are fixed and start no round.
-    - *No loop round is left* (the fifth round, a repeated finding, fixes
-      that grew the change, or the confirming round of the executed-text
-      batch): for a gating finding of that abstractions round the driver
-      edits nothing and asks the user, not the council: fix it, with
-      verification as the only check; leave it, recorded as open in the
-      brief and the Report, and for a bypass that stays also in the
-      design's list as "go around it" with the reason; or stop the run.
+    abstractions round runs over all commits of that range. Before any
+    triage of it, the driver determines how the loop ended (decided by the
+    council, Q13 and Q14):
+    - *A loop round is left*: the loop ended at a clean round that is not
+      the confirming round of the executed-text batch, below five rounds.
+      Step 11 triages the abstractions round as usual. A fix of a gating
+      finding of it is a gating fix like any other: loop mode resumes with
+      the next round of the same count, cumulative from the base, with all
+      its rules. When the loop ends again, step 12 is done again. Accepted
+      minors are fixed and start no round.
+    - *No loop round is left*: the loop ended at its fifth round, at a
+      repeated finding, at fixes that grew the change, or at the confirming
+      round of the executed-text batch, clean or not and also below five.
+      The invalid findings of the abstractions round are rejected first.
+      Every gating finding that remains is reserved for the user before
+      any fix and before any council hand-over, an obvious one included:
+      fix it, with verification as the only check; leave it, recorded as
+      open in the brief and the Report, and for a bypass that stays also
+      in the design's list as "go around it" with the reason; or stop the
+      run. Minors are triaged as usual.
+
+    A confirming round is never resumable: a round after the batch would
+    review the prose that the batch just wrote, which is what the batch
+    rule exists to stop.
     - If the final review committed anything, in the loop or in any
       abstractions round, go to step 7. The driver tracks whether any pass
       of the verification cycle (steps 7 to 9) after the final review
@@ -264,9 +275,12 @@ the loop, and a gating fix it leads to goes back through the loop.
       with a new count for the loop. If none did, go to step 13.
 
 **Two records.** After every abstractions round the brief keeps two
-commits: the commit the round reviewed, and the head after the triage of
-that round committed its fixes (the same commit when it committed
-nothing). The rerun test and the scope of the next abstractions round use
+commits. The commit the round reviewed is written when the round ran. The
+post-triage head is written only after every authorized fix of that round,
+a fix the user approved included, and every edit that records an open
+finding is committed (the same commit as the first when nothing was
+committed). Written earlier, a fix that the user then approves would lie
+after the recorded head and fire the rerun rule for itself. The rerun test and the scope of the next abstractions round use
 the second. So the fixes of a round never fire the rerun for themselves.
 
 **The rerun rule.** The range qualifies when a commit in it changes a
@@ -292,14 +306,67 @@ branch: the task file of `<change>-abstractions` therefore gets no
 `branch` line.
 
 **The base.** "The whole implementation" is the diff from the base of the
-implementation: the merge base of the branch and the long-lived branch it
-came from, or, for work on a long-lived branch, the parent of the change's
-first commit
-(`git log --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`,
-then its parent). Step 2 records it in the brief; a run that starts later
-reads it there or derives it by that rule. It takes the place of loop
-mode's "starting commit" for the scope. The start commit of the run stays
-what it is today: the undo point.
+implementation. It takes the place of loop mode's "starting commit" for
+the scope; the start commit of the run stays what it is today, the undo
+point. The same base serves the comparison of the shipped tree (D4) and
+the drift test (D6). Decided by the council (Q12). `P` is the change's
+first commit, `B0` its parent, `H` the head.
+
+1. *The first commit.* `P` comes from
+   `git log --full-history --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`.
+   `--full-history` is needed: without it, history simplification drops a
+   side branch at its merge. One commit printed: that is `P`. More than
+   one (a path used again after an archive): the `P` the brief records,
+   when it is one of them; with no such record, ask the user with the
+   commits listed. `B0` is `P^`.
+2. *Eligible branches.* Every long-lived branch `L` of the Branch section's
+   list, the remote's default branch included, that exists, is not the
+   current branch and does not contain `H`
+   (`git merge-base --is-ancestor <H> <L>` exits 1). In every
+   `--is-ancestor` test only exit 0 is "yes" and only exit 1 is "no"; a
+   higher status is an error: the driver derives no base from it and asks
+   the user, naming the command.
+3. *The candidates.* For each eligible `L`, every commit `m` that
+   `git merge-base --all <H> <L>` prints, each distinct commit once:
+   - `m` is `B0` or an ancestor of `B0`: ignore it;
+   - `P` is `m` or an ancestor of `m`: `L` holds commits of the change
+     itself; `m` is a candidate for a question;
+   - `B0` is an ancestor of `m` and `m` does not hold `P`: `m` is a
+     candidate for the forward move;
+   - `m` is neither an ancestor nor a descendant of `B0`: a candidate for
+     a question.
+4. *The result.*
+   - No candidate: the base is `B0`.
+   - Every candidate is one for the forward move, one of them is a
+     descendant of all the others (or there is only one), and `P` is on the
+     first-parent line of the branch
+     (`git rev-list --first-parent <H> ^<B0>` lists `P`): the base is that
+     commit. This rests on one assumption: commits that a long-lived branch
+     holds, and that reached this branch by a merge into it, are not the
+     change's work. Ancestry cannot prove who owns a commit, so every other
+     case is a question.
+   - Anything else: ask the user, not the council; it is a choice of
+     scope, as the branch question is. The question lists `B0` and each
+     distinct candidate with its `git diff --shortstat <commit>..<H>`. The
+     options: `B0`; with one candidate, that commit, and with more,
+     "another listed commit", named in text; "stop the run".
+5. *When it is derived.* Step 2 records the base in the brief, with `P`
+   and how the base was resolved. The driver derives it again at a late
+   start and at each entry into the final review, never between the rounds
+   of one loop. A recorded resolution, a user's answer included, stands
+   while the derivation returns the same `P` and the same candidates; a new
+   candidate is a new derivation or a new question. A base that changed is
+   written into the brief and named in the Report.
+
+By layout: a new branch from a long-lived branch, a stacked branch, a
+branch the run stays on, a branch off `develop` with `main` present, and
+work on a long-lived branch all give `P^` with no question. `main` merged
+into the branch after the proposal gives the merged-in merge base with no
+question: the user's rule is to merge the base branch in and never rebase,
+so a late start meets this, and from `P^` the review would hold the
+merged-in work of others. A proposal committed on `main` before the branch
+left, a release branch cut from partial work, a proposal on the merged
+side, and several merge bases past `B0` are questions.
 
 **What gates.** A finding gates when it is critical or major, the triage
 does not reject it, and no exclusion of the scope covers it. A round whose
@@ -402,7 +469,8 @@ checked and "before step 6" is past. Decided by the council (Q11):
   stop the run at the cap for a minor.
 - **The question says what will review the fix.** When an "extend it"
   finding comes from an abstractions round after the loop, the question
-  states it, by the first of these that holds: no loop round is left:
+  states it, by the first of these that holds: no loop round is left
+  (D5: also after a confirming round of the executed-text batch):
   "verification only"; the finding gates, or a gating fix of the same
   batch is already made: "a round of the loop"; a gating finding of the
   same batch is still undecided: "it depends on a decision that is still

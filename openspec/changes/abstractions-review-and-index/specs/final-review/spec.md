@@ -30,23 +30,43 @@ and SHALL run no abstractions round between the rounds of the loop.
 ### Requirement: Every round of the loop reviews the whole implementation
 Every round of the loop SHALL review the diff from the base of the
 implementation to the current commit, and SHALL repeat every exclusion the
-earlier rounds carried. The base is the merge base of the branch and the
-long-lived branch it came from, or, for work on a long-lived branch, the
-parent of the change's first commit. The brief records it. It takes the
-place of loop mode's starting commit, which stays the undo point only.
+earlier rounds carried. The base is the parent of the change's first
+commit, moved forward only to a commit of a long-lived branch that was
+merged into the branch after it. The brief records it. It takes the place
+of loop mode's starting commit, which stays the undo point only.
 
 #### Scenario: The round after a fix
 - **WHEN** the driver opens the round that follows a fix commit
 - **THEN** the round's scope is the diff from the base of the implementation to the new commit
 - **AND** the scope repeats the exclusions of the brief
 
-#### Scenario: A run that starts at the final review
-- **WHEN** the run starts at the final review on a feature branch
-- **THEN** the first round reviews the diff from the merge base, not from the head commit at the start of the run
+#### Scenario: A run that starts at the final review without a brief
+- **WHEN** the run starts at the final review and no brief records a base
+- **THEN** the driver derives the base from git, and the first round reviews the diff from that base, not from the head commit at the start of the run
 
 #### Scenario: Work on a long-lived branch
 - **WHEN** the change was committed on a long-lived branch
-- **THEN** the base is the parent of the commit that added the change's artifacts
+- **THEN** the base is the parent of the commit that added the change's `proposal.md`
+
+#### Scenario: A branch stacked on, or staying on, a feature branch
+- **WHEN** the change's first commit follows earlier commits of a feature branch
+- **THEN** the base is the parent of the change's first commit, the earlier commits are not in the review, and the driver asks nothing
+
+#### Scenario: A long-lived branch merged in after the proposal
+- **WHEN** a long-lived branch was merged into the branch after the change's first commit, and that first commit is on the first-parent line of the branch
+- **THEN** the base is the merged-in commit, so that the work of others is not in the review, and the driver asks nothing
+
+#### Scenario: A long-lived branch holds the change's first commit
+- **WHEN** a long-lived branch that does not hold the head holds the change's first commit
+- **THEN** the driver asks the user which commit is the base, with the size of the diff from each
+
+#### Scenario: The first commit is off the first-parent line
+- **WHEN** the change's first commit reached the branch through a merge
+- **THEN** the driver does not move the base forward by itself and asks the user
+
+#### Scenario: A git test fails
+- **WHEN** an ancestry test exits with a status other than 0 or 1
+- **THEN** the driver derives no base from it and asks the user, naming the command
 
 ### Requirement: Only critical and major findings start another round
 A finding gates when it is critical or major, the triage does not reject
