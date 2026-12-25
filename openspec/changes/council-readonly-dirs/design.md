@@ -158,3 +158,11 @@ outside this change). Decided by the council, question Q1.
   check of task 6.2, with a fall-back that removes the pin.
 - [`wait` watches the repository only, so a write in an extra folder is not
   detected] → documented in the README.
+- [The six `git` subcommands with an allow rule run in every repository
+  below a listed folder without Claude Code's trust check, and git can run
+  a program that such a repository's own configuration names
+  (`core.fsmonitor` on `git status`, `diff.external` on `git diff`). A
+  plain clone does not carry such configuration; an unpacked archive with
+  its own `.git`, or a clone that holds an embedded bare repository, can]
+  → the README tells the user to list only roots whose repositories they
+  would run `git status` in.
