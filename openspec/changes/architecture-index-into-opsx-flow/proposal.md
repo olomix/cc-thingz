@@ -43,7 +43,8 @@ None.
   plugin, and no separate plugin exists.
 - `abstractions-review`: the driver takes the entries of the index from
   the shipped script, and treats its "no index" status as a project
-  without an index (one added requirement).
+  without an index; a failed lookup is not a missing index (two added
+  requirements).
 - `spec-review`: the revmux prompt tree is in the plugin's folder, not in
   the skill's folder.
 
