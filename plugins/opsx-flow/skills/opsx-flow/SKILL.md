@@ -19,10 +19,20 @@ Findings with one obvious fix are fixed on the spot. The others are decided
 by a council of two agents when the run is inside agterm, and by the user
 otherwise.
 
+The spec review loop is short: one round, at most one recheck, and at most
+one more round that a decision asks for (steps 3 to 5).
+
 Invoking this skill authorizes every step below in one run, including
 apply after propose (this overrides the "stop after planning" boundary of
 `openspec-propose`) and the local commits. Pushing, merging, archiving and
 deploying stay with the user.
+
+It also stands in for the confirmation that `openspec-update-change` asks
+of a user before each write: an accepted finding or an applied decision is
+that confirmation for the revisions that carry it out, in steps 4, 8, 10
+and 11, and the entry check of step 3 is the confirmation for the revision
+it requires. A revision the skill proposes beyond that is not written:
+queue it as a non-obvious question.
 
 The loop runs inside this skill, in this session. It is not `/loop`: the
 user answers questions between rounds, so a timer must not drive it.
@@ -76,7 +86,11 @@ check in this skill ignores `.opsx-flow/`. Stage files by path, never with
 
 On a resume the file may already exist: read it first, and add to it.
 Pass items 1–4 into every revmux round as context, and repeat items 3–4 in
-its scope as exclusions, so a settled point is not raised again.
+its scope as exclusions, so a settled point is not raised again. In a spec
+review round the scope also names `context/brief.md` of that round and the
+section of `design.md` that holds the architecture decision, by its own
+name: revmux's verify stage reads the scope and not the context. Never
+write a round's `input/profile.md`: it replaces the project's own profile.
 
 ## "Changed" means a commit
 
@@ -88,7 +102,14 @@ were changes" test below is "did that step or loop commit".
 ## Steps
 
 1. **Propose.** Run `openspec-propose` with the argument and the explore
-   context. Write the brief. Do not commit yet.
+   context, and add this instruction to the argument: write `design.md`
+   for this change, also when the schema calls it optional, with a section
+   "Architecture decision" that states one of **proceed**, **refactor
+   first** or **simplify** and cites the repository paths that support it.
+   A refactor that serves only what the change needs is the first task
+   group of `tasks.md`. A refactor that goes beyond the original prompt
+   changes the scope: ask the user before step 2 (see Asking the user).
+   Write the brief. Do not commit yet.
 2. **Branch and commit.** Choose the branch (see Branch), switch to it with
    the new artifacts still uncommitted, and commit them there. Every later
    fix then lands on top of this commit, so the history keeps the proposal
@@ -98,30 +119,136 @@ were changes" test below is "did that step or loop commit".
    do the artifacts deliver the original prompt and the explore answers;
    are proposal, specs, design and tasks consistent with each other;
    is anything missing, contradictory, untestable or out of scope.
-   Use the `expert` profile (`--profile=expert`) for every round of this
-   step: the user asks for it explicitly here. It does not apply to step 10.
-   Pass `--hard-timeout=45m` to every revmux round of this step and of
-   step 10 (see Review timeout).
-4. **Triage the findings** (see Triage). Commit the fixes.
-5. If step 4 committed, go to step 3. Later rounds review the fix commit.
-6. **Apply.** Run `openspec-apply-change`. Run the tests and linters for
+   Before the first round of a run, in this order:
+   - **The decision.** `design.md` must state one of proceed, refactor
+     first or simplify, with at least one repository path. Test the
+     content, not the heading: a decision under another heading is left
+     as it is, and the scope names that section by its own name (see The
+     brief). If the file exists and the decision is missing or
+     incomplete, revise it through `openspec-update-change`; this check
+     is the confirmation for that write. If the file is missing, create
+     it from `openspec instructions design --change <change> --json` and
+     its template. The two refactor rules of step 1 apply: a refactor in
+     scope becomes the first task group, and a refactor beyond the prompt
+     is a question to the user before the commit. Validate and commit.
+   - **Validation.** Run
+     `openspec validate <change> --type change --strict --no-interactive`
+     (see Validation). Start no round while it fails.
+   - **The prompt tree.** The plugin ships the profile and its lenses in
+     `${CLAUDE_SKILL_DIR}/revmux`. Resolve that folder to an absolute
+     path; it is `<tree>` below. Copy nothing from it into the project's
+     `.revmux/` or into the user's revmux configuration. If
+     `git rev-parse --show-toplevel` contains `<tree>`, the plugin is
+     installed from the repository under review: run
+     `git diff --quiet <merge-base> -- <tree>`. Unchanged: use the tree,
+     and say in the report that it came from the reviewed checkout.
+     Changed: ask the user once per run whether to review with the
+     branch's tree or to stop the run. Offer the merge base's tree as a
+     third option only when the merge base holds
+     `prompts/profiles/opsx-spec.md` at that path; take it from a
+     temporary `git worktree` of the merge base, keep that worktree for
+     every round and rerun of the spec review, and remove it when the
+     spec review ends, whatever way it ends. This answers the revmux skill's own rules check for
+     an explicit `--config-dir` inside the checkout.
+   - **The archive.** Read `paths.tasks_dir` from a plain `revmux config`
+     (no `--config-dir`), run in the checkout under review; it is
+     `<root>` below. When the revmux skill isolates the round in a
+     checkout of the merge base, because the branch changes `.revmux/`,
+     take the root by that skill's isolation rule and never from a path
+     inside that checkout. One task keeps one root.
+   - **Both configurations.**
+     `revmux config --config-dir <tree> --tasks-dir <root>` must succeed
+     and list the profile `opsx-spec`. A plain `revmux config` must
+     succeed too: it is the configuration of step 10, and a project copy
+     of the profile without the lenses it names breaks it. Then run the
+     revmux skill's preflight, `preflight.sh opsx-spec --config-dir <tree>`.
+     If one of the three fails, start no round and ask the user, naming
+     the cause. If the project layer the round runs with holds a profile
+     `opsx-spec` or a lens with a shipped name, name that file in the
+     report. If the branch adds such a file and the revmux skill's
+     isolation leaves it out, say in the report that it was not used.
+
+   In every round of this step:
+   - Pass `--config-dir <tree>` on every revmux command of the round: the
+     revmux skill's `preflight.sh` and `task-state.sh`, `revmux config`,
+     `revmux new`, the launch and `revmux web`. Pass `--tasks-dir <root>`
+     on all of them except `preflight.sh`, which rejects it.
+   - Pass `--profile=opsx-spec` on the launch command. `preflight.sh`
+     takes the profile as its first argument, with no option name:
+     `preflight.sh opsx-spec --config-dir <tree>`. `task-state.sh` and the
+     other commands take no profile.
+   - Step 10 gets none of these flags: it keeps its own configuration.
+   - Pass `--idle-timeout=7m` and `--hard-timeout=45m` on the launch
+     command (see Review timeout).
+4. **Triage the findings** (see Triage). Make the artifact fixes as
+   "Artifact fixes" there says, validate, and commit the fixes. In the
+   triage of a recheck, and of the last round that a decision asked for,
+   a major or critical finding is never fixed here: see "Blockers of a
+   recheck".
+5. **Recheck or go on.**
+   - After the triage of the first round, a recheck is needed when a
+     fixed finding was major or critical, or when a fix or a decision
+     changed a requirement, a scenario or the architecture decision,
+     whatever the severity of its finding. Otherwise go to step 6.
+   - The recheck is one round of step 3 whose scope is the fix commits
+     (`git diff <reviewed commit>..HEAD`). Name in the scope the
+     scenarios, tasks and documentation tasks those commits touch.
+   - Triage the recheck (step 4): fix the accepted minors, and apply
+     every decision of that triage, later batches included, before you
+     choose the next step. If an applied decision ends with "then review
+     the fix", run one last round of step 3 over all fix commits since
+     the recheck; otherwise go to step 6.
+   - After that last round, a major or critical finding that the triage
+     does not reject goes to the user (see Asking the user), with fixes
+     and "stop the run" as the options. Apply the chosen fix and the
+     accepted minors, commit, and go to step 6. No further spec review
+     round starts, whatever the answer says.
+
+   A degraded round is run again and counts as none of these rounds.
+6. **Apply.** First run
+   `openspec validate <change> --type change --strict --no-interactive`
+   (see Validation), also when the run starts here. Run
+   `openspec-apply-change`. Run the tests and linters for
    every surface touched and fix failures. Commit. If tasks stay unchecked,
    run apply again for them; if a task is blocked, ask the user about it.
 7. **Verify.** Run `openspec-verify-change`.
-8. **Triage** every CRITICAL, WARNING and SUGGESTION. Commit the fixes.
+8. **Triage** every CRITICAL, WARNING and SUGGESTION. Validate before a
+   commit that edits an artifact. Commit the fixes.
 9. If step 8 committed, go to step 7.
 10. **Final review.** Run `revmux:revmux` in the overlay form, loop mode
     (its `references/loop.md`), over the whole implementation: the branch,
     or the commits since the start commit. Goal: the code is correct and
-    does what the change's specs and the brief say.
-11. **Triage** the findings. Commit. If this committed, go to step 10;
-    that round reviews the fix commit.
+    does what the change's specs and the brief say. In every iteration of
+    that loop, run
+    `openspec validate <change> --type change --strict --no-interactive`
+    before a commit that edits an artifact.
+11. **Triage** the findings. Run
+    `openspec validate <change> --type change --strict --no-interactive`
+    before a commit that edits an artifact. Commit. If this committed, go
+    to step 10; that round reviews the fix commit.
 12. If any round of the 10–11 loop committed, go to step 7.
 13. **Done.** Report.
 
 If a fix in steps 8 or 11 changes behavior that the specs describe, update
 the artifacts in the same commit (the `openspec-update-change` skill), so
 code and specs agree.
+
+## Validation
+
+`openspec validate <change> --type change --strict --no-interactive` is a
+gate. Run it before the first spec review round, on entry to step 6
+whatever step the run started at, and before every commit that edits a
+planning artifact: the entry check of step 3, step 4, after a council or
+user decision, step 8, every iteration of step 10's loop, and step 11. A
+commit of `openspec-apply-change` that only marks tasks done is exempt.
+
+The gate is the exit status: a zero exit with informational lines is
+valid. Start no review round and no apply while it fails. A failure with
+one repair is fixed like an obvious finding. A failure that two different
+repairs would settle, or whose repair changes the scope, is one question
+to the user, not to the council, also inside agterm: the failing edits
+are not committed, and a council needs a clean tree. After the answer,
+repair, validate again and commit.
 
 ## Branch
 
@@ -158,6 +285,34 @@ Sort every finding into one of three groups:
   a contradiction with an earlier answer, a cost or risk trade-off, or
   reviewers that disagree. Get a decision: from the council inside agterm
   (see Council), from the user elsewhere (see Asking the user).
+
+Findings that name the same failure and the same remedy are one finding,
+whatever places they cite: keep every place, take the highest severity
+among them, and count it once in the report.
+
+**Artifact fixes.** Revise every artifact that a fix affects in the same
+commit: through `openspec-update-change` when it is installed, by direct
+edits otherwise. The accepted finding or the applied decision is the
+confirmation that skill asks for (see Overview). The skill creates no
+artifact that has no file yet: when a fix needs one, settle any skip
+marker first, then create the file from
+`openspec instructions <artifact> --change <change> --json` and its
+template.
+
+**Blockers of a recheck.** In the triage of the recheck of step 5, and of
+the last round that a decision asked for, reject the invalid findings
+first. Every major or critical finding that remains is non-obvious by
+rule: edit nothing for it, also when one fix is visible, and also when it
+is a first return (see Recurring findings). After the last round such a
+finding goes to the user and not to the council, with fixes and "stop the
+run" as the options (step 5). After the recheck, each option
+of its question is a concrete fix with its sequel: "fix A, then apply" or
+"fix A, then review the fix". Never offer an option that does nothing
+except another review: it chooses no fix and leaves nothing new to review. A
+fix outside the options, a council's `CUSTOM` or the user's own text,
+states its sequel in the same words; when it states none after the
+recheck, the sequel is "then review the fix". After the last round no
+sequel applies: the fix is applied and the run goes to step 6.
 
 Fix all the obvious ones first, then get the decisions. For each fix sweep the same shape
 across the repo and every artifact at once. Prove each code fix with a
@@ -213,7 +368,8 @@ task and the troubles in "Keep going" stay with the user.
    session's folders are fixed when it starts. Then the brief, items 1–5
    in full. Then every queued question under its ID, written as for the
    user (Context, Example workflow, Options, your recommendation), and for
-   a recurring finding each fix tried and why it failed. Put a question
+   a recurring finding each fix tried and why it failed. For a blocker of
+   a recheck, write each option as a fix with its sequel (see Triage). Put a question
    before the ones that depend on it.
    A context file and its decision path serve one council only: neither
    file may exist before the hand-over, and a pair that one council has
@@ -267,7 +423,9 @@ task and the troubles in "Keep going" stay with the user.
    command to either `council-allow.txt` yourself, and never edit
    `council-dirs.txt` yourself: the user decides what the members may run
    and where they may search.
-7. Commit as after any triage. The next review round then judges the result.
+7. Validate and commit as after any triage. The next review round judges
+   the result when the loop rule of that step starts one: for the spec
+   review that is step 5, and a council's decision alone starts no round.
 
 One council session serves the whole run, however many batches it gets.
 Close it with `council.sh close --session <id>` when the run ends (step 13),
@@ -287,8 +445,9 @@ itself.
 
 ## Asking the user
 
-Use this outside agterm, for a question the council escalated, and when
-the council could not run.
+Use this outside agterm, for every question that a step or a rule of
+this skill reserves for the user, for a question the council escalated,
+and when the council could not run.
 
 Ask **one question per `AskUserQuestion` call**. Never batch them: an
 answer can settle, change or create the next questions, and the user may
@@ -322,6 +481,9 @@ its fix. Check the fix history in the brief on every triage.
   top of it. Find the root cause again and fix it a different way: a
   different layer, a different design, or remove the code path. Record the
   new approach in the fix history.
+- **In a recheck of the spec review** a major or critical finding is a
+  question at its first return already (see Triage, "Blockers of a
+  recheck").
 - **Second return:** the fix needs a decision. Make it a non-obvious
   question: show each fix tried and why it failed, and offer the options.
 
@@ -333,8 +495,17 @@ sources and runs experiments is still working at that point, so both
 attempts end as "degraded: context deadline exceeded" and the round has
 one reviewer fewer. Pass `--hard-timeout=45m` on the launch command of
 every round. Pass it as a flag, never through a config file under
-`.revmux/`: a written config does not follow revmux's updates. Leave
-`--idle-timeout` at its default.
+`.revmux/`: a written config does not follow revmux's updates.
+
+revmux also stops a reviewer that gives no output for its idle timeout,
+2 minutes by default. A Codex reviewer whose stream died is silent for
+5 minutes before Codex itself opens a new one and goes on. In a spec
+review round pass `--idle-timeout=7m` on the launch command, as a flag
+too. In the final review (step 10) leave `--idle-timeout` at its default.
+A Codex reviewer's log in the round's `agents/` folder stays empty until
+the reviewer finishes, so an empty log is not a hang: its live activity
+is in the newest session file under the Codex home
+(`${CODEX_HOME:-~/.codex}/sessions`).
 
 A round can now take up to 90 minutes for the reviewers, plus synthesis
 and verification. Launch it as a background Bash command with `timeout`
@@ -351,8 +522,12 @@ user says stop. Handle trouble and continue:
 
 | Trouble | Do |
 |---|---|
-| A revmux run is degraded or exits 2 | Run the round again; a degraded run is not a clean round |
-| The revmux launcher exits 3 | Run it again |
+| A revmux run exits 2 | Read its stderr log. If it names a failed write of the report, the review is complete: read `findings.json` from the round's archive. If it says that every source degraded, treat the round as a degraded one: the rows below apply, with the round's events and raw logs as the evidence. Otherwise run the round again |
+| A revmux run is degraded | Run the round again; a degraded run is not a clean round, and in the spec review it counts as no round of step 5. For a spec review round, see the next two rows first |
+| A spec review round is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer |
+| A spec review round is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
+| The configuration check of step 3 fails | Start no round. Ask the user and name the cause |
+| The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise run the launcher again |
 | revmux is not installed (exit 127) | Ask the user; the review steps cannot run without it |
 | Tests or linters fail after a fix | Find the cause and fix again, the same as a recurring finding |
 | The council fails to start or to answer | See the table in Council |
@@ -363,6 +538,10 @@ user says stop. Handle trouble and continue:
 
 Narrate each step in one line. End with a table:
 loop | rounds | auto-fixed | council-decided | asked | rejected | commits.
+For the spec review, `rounds` counts the first round, the recheck and a
+round that a decision asked for; a degraded run is not counted. Say when
+the prompt tree came from the reviewed checkout, and name every project
+file that replaced the shipped profile or a shipped lens.
 Then list every question of the run, the superseded ones included:
 ID | question | decided by (council, user) | outcome | solution chosen |
 dissent. Name the decision files in `.opsx-flow/` that hold the reasons,
