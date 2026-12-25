@@ -425,6 +425,12 @@ test_dirs_file() {
   err="$("$COUNCIL" settings "$REPO" 2>&1 >/dev/null)"
   assert "a missing folder is named on stderr" contains "$SANDBOX/none" "$err"
   assert "a relative path is named on stderr" contains "relative/path" "$err"
+  start_err --cwd "$REPO" --context "$CONTEXT"
+  assert_eq "a start succeeds with bad lines in the file" "0" "$START_RC"
+  assert "that start names the missing folder on stderr" contains "$SANDBOX/none" "$START_ERR"
+  assert_eq "that start gives the chair the existing folder only" "$(json_list "$spaced")" \
+    "$(chair_settings .permissions.additionalDirectories)"
+  forget_settings
 
   # shellcheck disable=SC2088
   printf '~/work\n%s\n' "$SANDBOX/with space" >"$COUNCIL_DIRS_FILE"
