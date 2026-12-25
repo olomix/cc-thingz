@@ -49,7 +49,8 @@ existing code.
 
 - The first spec review round takes about a third of the time of an
   `expert` round and keeps its recall of major findings.
-- A spec review has at most two automatic rounds.
+- A spec review has at most two automatic rounds, and at most one more
+  that a decision asks for.
 - The reviewers and the verify stage can find the design's decision and the
   brief.
 - A project can replace the shipped profile or a lens with its own file.
@@ -81,7 +82,7 @@ skills/opsx-flow/revmux/lenses/opsx-spec-coherence.md
 Step 3 passes `--config-dir "${CLAUDE_SKILL_DIR}/revmux"`, resolved to an
 absolute path, on every revmux command of a spec review round: the revmux
 skill's preflight, `revmux config`, `revmux new`, the launch and `revmux
-web`. The tree holds no `config` file, so no runtime knob changes.
+web`. The tree holds no `config` file.
 
 Alternatives:
 
@@ -95,9 +96,30 @@ Alternatives:
   objections. Rejected.
 
 Cost: for these rounds `--config-dir` replaces the user layer, so prompts
-and a `config` file under `~/.config/revmux` do not apply. The README says
-so. The project layer still wins, which is how a project overrides a
+and the `config` file under `~/.config/revmux` do not apply. The README
+says so. The project layer still wins, which is how a project overrides a
 shipped file.
+
+**The task archive.** `tasks-dir` is a knob of that `config` file, so
+without care a user who keeps the archive outside the repository would get
+spec rounds under `./.revmux/tasks` and final rounds in their own root: two
+histories for one task, and untracked files in a project that does not
+ignore that folder. Before round 1 the driver reads `paths.tasks_dir` from a
+plain `revmux config` (no `--config-dir`) and passes it as an absolute
+`--tasks-dir` on every spec review command. Step 10 is unchanged and
+resolves the same root by itself.
+
+**A tree inside the reviewed checkout.** In a repository that hosts the
+plugin (this one), `${CLAUDE_SKILL_DIR}/revmux` is inside the checkout under
+review. The revmux skill's rules check stops and asks for such a
+`--config-dir`, because a branch could then review itself under prompts it
+edits. The driver answers that check itself: when
+`git rev-parse --show-toplevel` contains the tree, it runs
+`git diff --quiet <merge-base> -- <tree>`. Unchanged: use the tree, and say
+in the report that it came from the reviewed checkout. Changed: one question
+to the user per run, the branch's tree or the merge base's (a temporary
+`git worktree` of the merge base, removed after the round). The check runs
+before D4's.
 
 All three names carry the `opsx-` prefix, so a project file with a stock
 name such as `architecture` cannot replace a shipped lens by accident.
@@ -127,8 +149,8 @@ Alternatives:
   each lens. Rejected.
 - *Verify on the base model.* The replay's verify on Opus rejected nothing,
   and neither did `expert`'s verify on its round 1, so there is no evidence
-  yet that the costlier verifier decides differently. Kept open in D9's
-  baseline.
+  yet that the costlier verifier decides differently. D11's benchmark
+  records the verdicts, so a later change can compare verifiers on it.
 
 ### D3. A new profile body and two new lenses
 
@@ -136,8 +158,14 @@ The body of `expert` tells a reviewer not to report "a design decision that
 is plainly the point of what is under review" and missing docs the
 project's rules do not ask for. A plan review wants both, so the body is
 written new: who the reviewer is (the architect who signs the plan), the
-five context paths, a severity bar for a plan, and what not to report
-(wording, order, numbering, a detail left to implementation).
+read-only rule, the five context paths, a severity bar for a plan, and what
+not to report (wording, order, numbering, a detail left to implementation).
+
+The read-only rule is kept from `expert` word for word in substance: do not
+modify, delete, move, stage or commit anything, do not write a file through
+a shell redirect, do not run tests, builds or linters. revmux composes only
+the selected body and its lenses, and its Claude reviewer has a shell, so
+the body is the only place that says it.
 
 - `opsx-spec-architect`: current state and its invariants, premises about
   existing code and external tools, the planned state laid over the current
@@ -154,21 +182,41 @@ The stock `grounding` lens is not used: it asks about duplicate tickets and
 features that already ship, which is triage of a filed item. Its useful
 part, "is the premise true", is in the architect lens.
 
-The starting text is the draft that the replay measured.
+The starting text is the draft that the replay measured. It is in this
+change as `drafts/opsx-spec.md`, `drafts/opsx-spec-architect.md` and
+`drafts/opsx-spec-coherence.md`; the tasks copy these files and then make
+the edits the tasks name.
 
-### D4. Check the resolved roster with `revmux config`
+### D4. Check both configurations before the first round
 
-Before the first round of a run, the driver runs
-`revmux config --config-dir <tree>` and reads the entry of `opsx-spec`: two
-roster entries, both stage runners. A revmux too old for `--config-dir` or
-for `stages:` fails this check, and so does a damaged install. The revmux
-skill's own preflight, given the same `--config-dir` and profile, then
-checks that the `codex` and `claude` CLIs exist. A failure is a question to
-the user, as "revmux is not installed" is today.
+Before the first round of a run the driver runs two commands:
+
+1. `revmux config --config-dir <tree> --tasks-dir <root>`: it must succeed
+   and list `opsx-spec`. A revmux too old for `--config-dir` or for
+   `stages:` fails here, and so does a damaged install.
+2. `revmux config` with no `--config-dir`: it must succeed. This is the
+   configuration of step 10. revmux validates every profile it loads, so a
+   project that copied `opsx-spec.md` into `.revmux/prompts/profiles/` to
+   change a model, without the two lens files, makes every later plain
+   revmux call fail with "unknown lens", the final review included.
+
+Then the revmux skill's own preflight, given the same `--config-dir` and
+profile, checks that the CLIs the resolved roster needs exist. A failure of
+any of the three is a question to the user that names the cause.
+
+The run-time check does not test the shape of the roster: a project
+override may change it on purpose. The exact roster and stage runners of
+the *shipped* file are checked in the test suite, against D2.
 
 When `./.revmux/prompts/profiles/opsx-spec.md` or a `./.revmux/lenses/`
-file with a shipped name exists, the driver names it in the report. It is
-an override, not an error.
+file with a shipped name exists and both configurations resolve, the driver
+names it in the report. It is an override, not an error. The README says
+that an override of the profile needs the lens files beside it.
+
+A model the profile names that no longer exists is not visible to
+`revmux config`; it shows as a failed or degraded reviewer. For a degraded
+round whose reason names the model, the driver asks the user at once, not
+after three tries.
 
 ### D5. The decision is asked for in step 1, not enforced by a schema
 
@@ -179,10 +227,17 @@ the repository paths that support it.
 
 - Refactor first, inside the scope: the refactor is the first task group.
 - Refactor first, beyond what the prompt asked for: one question to the
-  user before step 2 commits, because it changes the scope.
-- A run that starts at step 3: if `design.md` is missing or has no such
-  section, the driver adds it through `openspec-update-change`, commits,
-  and then reviews.
+  user before the commit, because it changes the scope.
+
+A run that starts at step 3 checks the same content, not the heading: one
+of the three outcomes and at least one repository path. What is missing is
+added before the first round, under the same two refactor rules:
+
+- `design.md` exists: revise it (D7's path).
+- `design.md` is missing: `openspec-update-change` only revises existing
+  files, so the driver creates the file from
+  `openspec instructions design --change <name> --json` and its template,
+  then commits.
 
 Alternatives:
 
@@ -193,23 +248,45 @@ Alternatives:
   that the file exists, so it enforces nothing more, and the fork has to be
   maintained. Rejected.
 
-### D6. Strict validation is a gate before every round and before apply
+### D6. Strict validation is a gate before every round, before apply, and before every artifact commit
 
-`openspec validate <change> --type change --strict --no-interactive` runs
-before round 1 and after each batch of artifact edits: in step 4, after a
-council or user decision, and in steps 8 and 11 when a fix edits an
-artifact. What it reports is fixed like an obvious finding. It checks the
-delta format, not traceability, so it does not replace the coherence lens.
+`openspec validate <change> --type change --strict --no-interactive` runs:
 
-### D7. Step 4 edits artifacts through `openspec-update-change`
+- before round 1 of the spec review;
+- on entry to step 6, also when the run starts there;
+- before every commit that edits a planning artifact: in step 4, after a
+  council or user decision, in step 8, and in each iteration of step 10's
+  loop, which commits inside the revmux skill's loop mode.
+
+A commit of `openspec-apply-change` that only marks tasks done is exempt.
+
+The gate is the exit status. A zero exit with informational lines is valid.
+A failure with one repair is fixed like an obvious finding. A failure with
+two valid repairs, or one whose repair changes the scope (a `skip_specs`
+marker beside spec files: delete the files or remove the marker), is a
+non-obvious question. The command checks the delta format, not
+traceability, so it does not replace the coherence lens.
+
+### D7. Step 4 edits artifacts through `openspec-update-change`, with the run's authority
 
 Round 2 of `council-readonly-dirs` found "proposal.md was left out of the
 fixes". The skill exists for that and `SKILL.md` already names it for steps
-8 and 11. If the skill is not installed, the driver edits the artifacts
-directly and keeps today's rule: sweep the same shape across every
-artifact.
+8 and 11.
 
-### D8. The loop: one round, at most one automatic recheck
+The skill says "Write only after the user confirms" and lets each revision
+be rejected. `SKILL.md` today overrides only the planning boundary of
+`openspec-propose` by name. It gets a second override: an accepted finding
+or an applied decision is the confirmation for the revisions that carry it
+out, so the driver asks nothing. If the skill proposes a revision the fix
+does not call for, the driver does not write it and queues it as a
+non-obvious question; the fix commit still holds every artifact the fix
+itself affects. The same sentence covers steps 8 and 11.
+
+One policy when the skill is not installed: the driver edits the artifacts
+directly and revises every artifact the fix affects in the same commit.
+The spec states both paths.
+
+### D8. The loop: one round, at most one automatic recheck, at most one more by decision
 
 Step 5 changes from "if step 4 committed, go to step 3" to:
 
@@ -222,15 +299,28 @@ Step 5 changes from "if step 4 committed, go to step 3" to:
 3. Needed: one round with the same profile. Its scope is the fix commits
    (`git diff <reviewed commit>..HEAD`) and names the scenarios, tasks and
    documentation tasks those commits touch.
-4. After the recheck: minors are fixed and the run goes to step 6. A major
-   or critical finding that is not rejected is always a question for the
-   council or the user, also when one fix is visible, with "review again"
-   as one option. Step 6 starts only after the decision is applied. Another
-   round runs only when the decision asks for it.
 
-A degraded round is run again and does not count (unchanged, "Keep going").
-The sentence in the Council section becomes: the next review round judges
-the result when the step's loop rule starts one.
+The rule for a blocker belongs to step 4 and the Triage section, because
+step 4 fixes obvious findings and commits before step 5 is read:
+
+4. In the triage of the recheck, invalid findings are rejected first. Every
+   major or critical finding that remains is non-obvious by rule: nothing
+   is edited for it, also when one fix is visible, and also when it is a
+   first return under "Recurring findings". Minors are triaged as usual.
+5. If no blocker remains, go to step 6.
+6. Each option of a blocker's question is a concrete fix with its sequel:
+   "fix A, then apply" or "fix A, then review the fix". There is no option
+   that only reviews again: it would choose no fix, leave an empty range to
+   review, and return the same question. Rejecting the finding stays
+   possible, as for every question.
+7. "…then review the fix": apply, commit, one round on that commit. This
+   is the last spec review round. A blocker it returns goes to the user,
+   not the council, with fixes and "stop the run" as options.
+
+So a spec review has at most three rounds: the first, the recheck, and one
+that a decision asked for. A degraded round is run again and does not count
+(unchanged, "Keep going"). The sentence in the Council section becomes: the
+next review round judges the result when the step's loop rule starts one.
 
 Alternatives:
 
@@ -241,19 +331,31 @@ Alternatives:
   and `comprehensive` is written for code. Rejected for this step.
 - *Never recheck.* A fix of a major rewrites requirements nobody has
   reviewed. Rejected.
+- *"Review again" as an option of its own.* See item 6. Rejected.
 
 ### D9. Same-failure findings are merged in the triage
 
 Synthesis left the replay's "load nothing" defect as two findings, one at
 `tasks.md` and one at `design.md`, because it merges by place. The triage
-merges by failure and remedy and keeps both places. Shipping a synthesis
-prompt of our own would fork a revmux file that changes between releases.
+merges by failure and remedy, keeps both places, and gives the merged
+finding the highest severity among them, as revmux's synthesis does for
+what it merges; the loop rules of D8 read that severity. Shipping a
+synthesis prompt of our own would fork a revmux file that changes between
+releases.
 
 ### D10. The scope carries the pointers
 
 The scope file of each round names `context/brief.md` of that round and the
 "Architecture decision" section of `design.md`, after the exclusions that
 `SKILL.md` already requires. The driver writes no `input/profile.md`.
+
+### D12. The launcher's exit 3 recovers the archived report first
+
+"Keep going" today says to run the launcher again after exit 3. The revmux
+skill requires a look at the round's archive first: when the overlay closed
+after revmux wrote `findings.json`, the report is there and the round must
+not run again. The row is corrected while the table is edited for D4. This
+defect is older than this change.
 
 ### D11. The benchmark is manual, with a setup that ordinary tests run
 
@@ -273,7 +375,11 @@ tests/opsx-spec-bench.sh                  setup | run
 - `run` needs `revmux`: it calls `setup` in a temp folder, creates a task
   in a temp `--tasks-dir`, writes the scope and goal, launches one round
   with the shipped tree, and prints the time and tokens of each stage and
-  each finding with its sources, severity and verdict.
+  each finding with its sources, severity and verdict. revmux's exits 0 and
+  1 are both a completed review. `run` reads `sources` from the report: a
+  run where a reviewer is degraded or did not report is printed as
+  incomplete and exits non-zero, and is neither scored nor used to change a
+  lens; it is run again with the same files.
 - Scoring is by a reader with `key.md`: for each planted item, raised or
   not, and the final severity; for the control, reported as major or not.
 - `tests/opsx-flow_test.sh` runs `setup` (it needs only `git`) and, when
@@ -283,20 +389,33 @@ tests/opsx-spec-bench.sh                  setup | run
 A model run costs minutes and tokens and its result varies, so `run` is not
 part of the test suite.
 
+`RESULTS.md` is a regression baseline for the shipped files on this
+fixture. It does not compare the two profiles: the "third of the time"
+figure rests on the one historical replay in proposal.md.
+
 ## Risks / Trade-offs
 
 - [The profile names models that will be replaced] → revmux's own profiles
-  have the same property. D4 reports a profile that no longer resolves, and
-  a project can override the file. The README names the models.
+  have the same property. `revmux config` cannot see a retired model; the
+  round fails or degrades, and for a degraded round whose reason names the
+  model the driver asks the user at once (D4). A project can override the
+  file. The README names the models.
 - [The measurement is one replay on one change] → D11 gives a repeatable
   check; the baseline is recorded with the revmux version and the date.
 - [The cap lets a defect through that a third round would catch] → the
   verify step and the final review still run on the implementation, and a
   blocker after the recheck always reaches a decider.
-- [`--config-dir` hides the user's `~/.config/revmux`] → documented; knobs
-  the flow needs are flags already (`--hard-timeout=45m`).
-- [A project override of `opsx-spec` changes the roster silently] → the
-  report names every override (D4).
+- [`--config-dir` hides the user's `~/.config/revmux`] → documented. The
+  archive root is read from the ordinary configuration and passed as
+  `--tasks-dir` (D1); the timeout is a flag already (`--hard-timeout=45m`).
+  Other knobs of the user's `config` file do not apply to spec rounds.
+- [A reviewer stalls at revmux's default idle timeout] → seen with the
+  `expert` profile at `xhigh` on this change's own review. Task 6.3 records
+  whether `opsx-spec` needs `--idle-timeout`; if it does, step 3 passes it
+  as a flag beside `--hard-timeout`.
+- [A project override of `opsx-spec` changes the roster silently, or
+  breaks plain revmux calls] → the report names every override, and D4's
+  second command catches the broken case before a round starts.
 - [The reviewers find no design objection because the lens does not push,
   not because the design is right] → the benchmark's prerequisite-refactor
   item measures exactly this.

@@ -22,23 +22,33 @@ all three known majors. This change ships that profile and shortens the loop.
   `--profile=opsx-spec`. **BREAKING** for a user who relied on prompts under
   `~/.config/revmux` in the spec review: `--config-dir` replaces that layer
   for these rounds. A project's own `.revmux/` still wins.
-- Before the first round the driver checks that revmux resolves the profile
-  with its whole roster and both stages, and stops with a question if not.
+- Before the first round the driver checks that revmux resolves its
+  configuration both with the shipped tree and without it, and stops with a
+  question if not. It passes the user's task archive root to the spec
+  rounds, so one change keeps one archive. When the plugin is installed
+  from the repository under review, the tree is used without a question
+  only if the branch did not change it.
 - Step 1 asks the proposer for an architecture decision in `design.md`:
   proceed, refactor first, or simplify, with evidence from the code. A run
-  that starts at step 3 adds a missing decision before the first round.
+  that starts at step 3 adds a missing decision before the first round, and
+  creates `design.md` when the change has none.
 - The driver runs `openspec validate <change> --type change --strict
-  --no-interactive` before the first review round and after every batch of
-  artifact edits, in every step that edits artifacts.
+  --no-interactive` before the first review round, before apply, and
+  before every commit that edits an artifact.
 - Fixes to the artifacts in step 4 go through `openspec-update-change`, so a
-  fix reaches every artifact it affects.
+  fix reaches every artifact it affects. An accepted finding or decision
+  stands in for the confirmation that skill asks of a user.
 - The spec review loop is capped. A round whose accepted fixes were minor
-  and changed no requirement or scenario ends the loop. Otherwise one
-  recheck round runs on the fix. A major or critical finding of the recheck
-  becomes a question for the council or the user; apply never starts with
-  such a finding open.
+  and changed no requirement, scenario or architecture decision ends the
+  loop. Otherwise one recheck round runs on the fix. A major or critical
+  finding of the recheck that the triage does not reject is never fixed on
+  the spot: it becomes a question for the council or the user whose options
+  are fixes, each followed by apply or by one last review. Apply never
+  starts with such a finding open.
 - Triage merges findings that name the same failure and the same remedy at
-  different places.
+  different places, with the highest severity among them.
+- The "Keep going" row for the launcher's exit 3 recovers an archived
+  report before any rerun (an older defect in a table this change edits).
 - The scope of every spec review round names the brief and the design's
   decision section, because revmux's verify stage reads the scope and not
   the goal or the context.
@@ -64,15 +74,19 @@ None.
 
 ## Impact
 
-- `plugins/opsx-flow/skills/opsx-flow/SKILL.md`: steps 1, 3, 4 and 5, the
-  triage rules, the step that runs after a council decision, and "Keep
-  going".
+- `plugins/opsx-flow/skills/opsx-flow/SKILL.md`: the authorization
+  paragraph, steps 1, 3, 4, 5 and 6, the validation gate in steps 8 and 10,
+  the triage and recurrence rules, the step that runs after a council
+  decision, and "Keep going".
 - New files under `plugins/opsx-flow/skills/opsx-flow/revmux/`: the profile
   and the two lenses.
 - `tests/opsx-flow_test.sh`: checks of the shipped tree and of the skill
   text; a resolution check that is skipped when `revmux` is not installed.
 - New `tests/fixtures/opsx-spec-bench/` and `tests/opsx-spec-bench.sh`.
 - `README.md`: the opsx-flow section. `plugin.json`: version 0.4.0.
+- `openspec/changes/opsx-spec-review/drafts/`: the profile and lens text
+  that the replay measured, the starting point of the shipped files.
 - Dependencies: a revmux with `--config-dir` and a `stages:` block in a
-  profile (checked with v0.6.0), the `openspec-update-change` skill, and
-  the `codex` and `claude` CLIs with the models the profile names.
+  profile (checked with v0.6.0), and the `codex` and `claude` CLIs with the
+  models the profile names. The `openspec-update-change` skill is used
+  when installed.
