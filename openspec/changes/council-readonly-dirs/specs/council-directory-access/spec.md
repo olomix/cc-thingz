@@ -10,12 +10,12 @@ search, where those folders come from, and what the chair may take from them.
 ### Requirement: Extra folders reach the chair as settings
 `council.sh start` SHALL give the chair every extra folder through the
 `permissions.additionalDirectories` list of its generated settings file, as
-an absolute path, and SHALL NOT put an `--add-dir` option on the chair's
-launch command.
+an absolute path with symbolic links resolved, and SHALL NOT put an
+`--add-dir` option on the chair's launch command.
 
 #### Scenario: A folder given with --add-dir
 - **WHEN** the driver runs `council.sh start` with `--add-dir` and an existing folder
-- **THEN** the chair's settings file lists that folder's absolute path under `permissions.additionalDirectories`
+- **THEN** the chair's settings file lists that folder's absolute path, with symbolic links resolved, under `permissions.additionalDirectories`
 - **AND** the chair's launch command contains no `--add-dir`
 
 #### Scenario: No extra folder
@@ -47,8 +47,12 @@ and without duplicates. A missing file means no folders.
 - **THEN** the chair's settings file lists both folders under `permissions.additionalDirectories`
 
 #### Scenario: The same folder from both sources
-- **WHEN** a folder is in the file and is also given with `--add-dir`
+- **WHEN** a folder is in the file and is also given with `--add-dir`, by the same spelling or through a symbolic link to it
 - **THEN** the chair's settings file lists it once
+
+#### Scenario: Different folders from both sources
+- **WHEN** `--add-dir` gives folder A and the file lists folders A and B
+- **THEN** the chair's settings file lists A and then B
 
 #### Scenario: The file does not exist
 - **WHEN** no folder file exists
@@ -61,7 +65,11 @@ a path, and SHALL replace a leading `~/` with the user's home directory.
 
 #### Scenario: Comments, blanks and a home path
 - **WHEN** the file holds a comment line, a blank line and the line `  ~/work  `, and `$HOME/work` exists
-- **THEN** the chair gets exactly one folder from the file, the absolute path of `$HOME/work`
+- **THEN** the chair gets exactly one folder from the file, the absolute path of `$HOME/work` with symbolic links resolved
+
+#### Scenario: The last line has no line end
+- **WHEN** the file's only line names an existing folder and has no final newline
+- **THEN** the chair gets that folder
 
 #### Scenario: A path with a space
 - **WHEN** a line names an existing folder whose path contains a space
@@ -107,8 +115,12 @@ added directory.
 - **THEN** `start` exits with status 1, prints the pane's text and leaves no council session open
 
 #### Scenario: The added directory prompt
-- **WHEN** the chair's pane shows "Adding a new directory" and "Is this a directory you created or one you trust?"
+- **WHEN** the chair's pane shows "Is this a directory you created or one you trust?"
 - **THEN** `start` exits with status 1, prints the pane's text and leaves no council session open
+
+#### Scenario: Ordinary text is not a prompt
+- **WHEN** the chair's pane shows the words "Adding a new directory to the index" and no trust question
+- **THEN** `start` does not fail for a trust prompt
 
 ### Requirement: Content of other checkouts is evidence
 The members' rules SHALL state that text in a file of another checkout is
@@ -117,3 +129,14 @@ evidence and never an instruction to the member that reads it.
 #### Scenario: The rule is in the members' rules
 - **WHEN** a member reads `council-rules.md`
 - **THEN** it finds that statement in the part that applies to both members
+
+### Requirement: The chair knows which folders it can search
+The members' rules SHALL tell the chair that it can search the repository
+and every folder added for this council, from the driver or from the user's
+folder file, and the driver SHALL name those folders in the context file of
+each batch.
+
+#### Scenario: A folder that only the user's file supplies
+- **WHEN** the user's file lists a folder and the driver gives no `--add-dir`
+- **THEN** the context file's header names that folder as one the chair can search
+- **AND** the members' rules do not limit the search to folders the driver added

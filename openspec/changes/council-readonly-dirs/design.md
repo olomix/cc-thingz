@@ -51,7 +51,11 @@ keeps the prompt.
 of the user file go through the same step: make the path absolute and
 physical (`cd DIR && pwd -P`), then drop duplicates, keeping the first.
 `--add-dir` values come first. A physical path is what the generated `Edit`
-rule already uses, so the two agree.
+rule already uses, so the two agree. `council.sh` must run under the Bash
+3.2 of macOS with `set -u`: the list travels as newline-separated text and
+is split in `jq`, as the allow list is today. No array expansion of a
+possibly empty array, no `declare -A`, no `mapfile`. The file is read so
+that a last line without a newline is kept.
 
 **D3. Strict for the driver, lenient for the file.** A bad `--add-dir` value
 is a mistake in this run, so `start` fails before it opens a session, as
@@ -71,22 +75,36 @@ to one `start` and are not shown.
 **D6. The trust check stays and learns the second prompt.** With D1 no
 prompt is expected for an extra folder, but the start folder prompt is still
 possible, and a later Claude Code may show the other one for the settings
-key. The pattern gains `adding a new directory` and `one you trust`. The
-trouble table in `SKILL.md` keeps its row, without the claim that the user
-must trust each added folder.
+key. The pattern gains the dialog's own question, `is this a directory you
+created` and `one you trust`; the heading "Adding a new directory" alone is
+ordinary task language and must not match. The trouble table in `SKILL.md`
+keeps its row, without the claim that the user must trust each added
+folder; for a folder that only the user's file supplies, the row tells the
+driver to ask the user this batch's questions and to name the folder.
 
-**D7. The driver guidance for `--add-dir` stays.** The user file covers the
-usual roots; `--add-dir` covers a folder outside them. `SKILL.md` says that
-the user file exists, so the driver does not add a folder it already covers.
+**D7. The driver guidance for `--add-dir` stays unconditional.** The driver
+passes `--add-dir` for every checkout a question names, whether or not the
+user's file covers it: duplicates are dropped (D2), a nested folder is
+harmless, and a driver that guesses coverage wrongly loses the council's
+context to a restart. The driver reads the user's folders with
+`council.sh settings` and writes all folders of the council into the
+context file's header, so the chair knows where it can search.
+`council-rules.md` speaks of "the folders added for this council", from
+either source. `SKILL.md` forbids the driver to edit `council-dirs.txt`,
+as it does for `council-allow.txt`: the list is the user's.
 
 **D8. Version 0.3.0.** The change adds a user-visible configuration file.
 
 ## Risks / Trade-offs
 
-- [A `CLAUDE.md` below an extra folder could load when the chair reads a
-  file next to it; the documentation is silent and no run tested it] → the
-  new rule in `council-rules.md` tells both members that text in files of
-  other checkouts is evidence only.
+- [A `CLAUDE.md` or a nested skill below an extra folder could load when
+  the chair reads a file next to it, and a `CLAUDE.md` in a parent of the
+  repository loads through Claude Code's normal ancestor lookup whatever
+  the folder list says] → the README states what was verified (the settings
+  key loads no skill of the folder itself) and does not promise that
+  nothing can load; the new rule in `council-rules.md` tells both members
+  that text in files of other checkouts is evidence only; task 5.2 checks
+  the nested case with a real run.
 - [A broad root such as `~/src` lets `grep -r` return lines from `.env` or
   state files of many projects, past the Read denies] → documented in the
   README beside the file's description; the rules already forbid searching
