@@ -1,0 +1,198 @@
+# Spec Delta
+
+## Purpose
+
+Defines how opsx-flow checks that a change uses, extends or narrows the
+abstractions the codebase already has: the review lens, where it runs, how
+its findings are triaged, what the design records, and how the
+architecture index reaches a review round.
+
+## ADDED Requirements
+
+### Requirement: The plugin ships an abstractions lens
+The plugin SHALL ship a revmux lens `opsx-abstractions` in its prompt tree.
+The lens SHALL direct a reviewer to list what the change needs, to search
+the repository for an existing abstraction for each need, to cite the file
+and line of what it finds, and to report each place where the change goes
+around one.
+
+#### Scenario: The lens file
+- **WHEN** the shipped prompt tree is read
+- **THEN** it holds the lens file `opsx-abstractions`
+- **AND** the lens asks for the needs of the change, for a search of the repository for each need, and for a file and line as evidence
+
+#### Scenario: A finding without evidence
+- **WHEN** the lens text is read
+- **THEN** it tells the reviewer to leave out a finding that cites no existing abstraction in the repository
+
+### Requirement: The lens sorts each finding into one of four classes
+The lens SHALL direct a reviewer to give every finding one class: use it
+(the abstraction fits as it is), extend it (it lacks something the change
+needs, which the finding names), narrow it (the change removes the last use
+of a part, which is to be removed with its tests and documentation), or go
+around it (a direct use is right here, with the reason).
+
+#### Scenario: The four classes
+- **WHEN** the lens text is read
+- **THEN** it names the classes use, extend, narrow and go around, and says what each finding of a class must state
+
+#### Scenario: A justified bypass
+- **WHEN** the change states a reason for going around an abstraction and the reason holds against the code
+- **THEN** the lens tells the reviewer not to report it as a defect
+
+### Requirement: The lens reports code the change leaves without a caller
+The lens SHALL direct a reviewer to report code that has no caller after
+the change, and code that only tests call, when the change is what removed
+the last caller. The lens SHALL limit this search, and the search for
+abstractions, to what the change touches.
+
+#### Scenario: Code only tests call
+- **WHEN** the lens text is read
+- **THEN** it counts a function that only tests call as code without a caller
+
+#### Scenario: Old dead code
+- **WHEN** code was without a caller before the change and the change does not touch it
+- **THEN** the lens tells the reviewer not to report it
+
+### Requirement: The spec review carries the abstractions lens
+Both reviewers of the profile `opsx-spec` SHALL carry the lens
+`opsx-abstractions` beside the two lenses they have.
+
+#### Scenario: The roster
+- **WHEN** the profile `opsx-spec` is read
+- **THEN** each of its two roster entries names the lenses `opsx-spec-architect`, `opsx-spec-coherence` and `opsx-abstractions`
+
+### Requirement: The final review starts with an abstractions round
+The plugin SHALL ship a profile `opsx-impl-abstractions` with two reviewers
+on two model vendors, each with the lens `opsx-abstractions` only, and with
+both stages set. Before the review loop of the final review the driver
+SHALL run one revmux round with that profile over the whole implementation,
+in a revmux task of its own.
+
+#### Scenario: The profile
+- **WHEN** the shipped prompt tree is read
+- **THEN** it holds the profile `opsx-impl-abstractions` with two roster entries, one on a `codex/` runner and one on a `claude/` runner, each naming only `opsx-abstractions`, and with `stages.synthesis` and `stages.verify`
+- **AND** its body tells the reviewer to change nothing and to run no tests, builds or linters
+
+#### Scenario: The round runs first
+- **WHEN** the driver starts the final review
+- **THEN** it runs the round with `--profile=opsx-impl-abstractions` and the shipped tree as `--config-dir` before the first round of the loop
+- **AND** the round's revmux task is not the task of the loop
+
+#### Scenario: The same preparation as the spec review
+- **WHEN** the driver prepares the abstractions round
+- **THEN** it makes the checks of the shipped tree, the archive root and the two configurations that the spec review makes, unless this run already made them
+
+### Requirement: The abstractions round runs again only for a relevant fix
+After the first abstractions round the driver SHALL record the commit it
+reviewed in the brief. It SHALL run the round again, once for all commits
+since that record, only when a later fix of the run changes a shared
+abstraction's contract, or adds, removes or changes a use or a bypass of
+one.
+
+#### Scenario: A fix that touches no abstraction
+- **WHEN** the fixes of the review loop change no shared abstraction and no use or bypass of one
+- **THEN** the driver runs no second abstractions round
+
+#### Scenario: A fix adds a bypass
+- **WHEN** a fix of the review loop adds a direct call beside an existing abstraction
+- **THEN** the driver runs one abstractions round whose scope is every commit since the recorded one, and records the new commit
+
+#### Scenario: Several fixes
+- **WHEN** several fix commits since the record qualify
+- **THEN** the driver runs one round for all of them, not one for each
+
+### Requirement: An abstraction fix is automatic only when it changes nothing else
+The driver SHALL make a fix for a "use it" finding without a decision only
+when the existing abstraction gives the same behavior at that place,
+failures, defaults and side effects included, and needs no change itself.
+It SHALL make a fix for a "narrow it" or a no-caller finding without a
+decision only when the part became unused by this change, is not part of a
+public or documented contract, and no test protects a supported contract.
+
+#### Scenario: An equivalent replacement
+- **WHEN** a finding of the class "use it" names an abstraction that gives the same behavior at that place with no change to the abstraction
+- **THEN** the driver makes the replacement and commits it
+
+#### Scenario: The abstraction behaves differently on failure
+- **WHEN** the abstraction would change what happens on a failure, a default or a side effect at that place
+- **THEN** the driver edits nothing and gets a decision
+
+#### Scenario: A part that this change made unused
+- **WHEN** a part of an abstraction lost its last caller in this change, is private and has no test of a supported contract
+- **THEN** the driver removes the part, its tests and its documentation, and commits
+
+#### Scenario: A part that may have callers elsewhere
+- **WHEN** the part is exported, documented as a contract, reached by a dynamic lookup or a hook, or the driver cannot tell
+- **THEN** the driver edits nothing and gets a decision
+
+### Requirement: Every other abstraction finding is decided
+A finding of the class "extend it" or "go around it", and every finding
+that fails the tests for an automatic fix, SHALL go to the council, or to
+the user where no council can run. A refactor that only this change needs
+SHALL become tasks of the change. A refactor that serves more than this
+change SHALL stop the run before apply with a question to the user.
+
+#### Scenario: An extension is needed
+- **WHEN** a finding says the abstraction lacks something the change needs
+- **THEN** the driver puts the question to the council or the user and edits nothing before the decision
+
+#### Scenario: A prerequisite refactor in scope
+- **WHEN** the decision is to extend an abstraction and the extension serves only this change
+- **THEN** the extension becomes tasks of the change, before the tasks that use it
+
+#### Scenario: An independent refactor
+- **WHEN** the decision needs a refactor that goes beyond what the change asks for
+- **THEN** the driver asks the user before the apply step and the council does not authorize it
+
+### Requirement: The design lists the abstractions the change touches
+The driver SHALL ask the proposer to list in `design.md` every existing
+shared abstraction the change touches, each with one of the four classes,
+or to state that it touches none. The driver SHALL ask for a task that
+updates the architecture index when the change adds, extends, narrows or
+removes a shared abstraction and the project has an index.
+
+#### Scenario: A change that touches an abstraction
+- **WHEN** the driver runs the propose step for a change that uses an existing shared abstraction
+- **THEN** `design.md` names that abstraction, its location and its class
+
+#### Scenario: A change that touches none
+- **WHEN** the change touches no shared abstraction
+- **THEN** `design.md` says so
+
+#### Scenario: A change that extends an abstraction in a project with an index
+- **WHEN** the change extends a shared abstraction and `docs/architecture.md` exists
+- **THEN** `tasks.md` holds a task that updates the entry of that abstraction
+
+#### Scenario: A project without an index
+- **WHEN** `docs/architecture.md` does not exist
+- **THEN** the driver asks for no index task and creates no index
+
+### Requirement: A round reads the architecture index when the project has one
+When `docs/architecture.md` exists, the scope of every spec review round
+and every abstractions round SHALL name that file and the entries whose
+locations the change touches. When it does not exist, the lens SHALL work
+by search alone, the driver SHALL NOT create the file, and the final report
+SHALL say once that the abstractions were found by search.
+
+#### Scenario: A project with an index
+- **WHEN** the driver writes the scope of a spec review round and `docs/architecture.md` exists
+- **THEN** the scope names the file and the entries whose locations hold a path the change touches
+
+#### Scenario: A project without an index
+- **WHEN** `docs/architecture.md` does not exist
+- **THEN** the round runs, the driver writes no such file, and the final report says once that there was no index
+
+### Requirement: Drift the change did not cause is only reported
+When a reviewer finds that an index entry does not agree with the code, and
+the change did not touch that entry's code, the driver SHALL name the
+mismatch in the final report and SHALL NOT edit the index, commit for it,
+or ask the council about it.
+
+#### Scenario: An entry for code the change does not touch
+- **WHEN** a finding says an index entry names a path that no longer exists, in code the change does not touch
+- **THEN** the driver lists it in the report and makes no edit
+
+#### Scenario: An entry for code the change touches
+- **WHEN** the change itself moved or changed the abstraction of an entry
+- **THEN** the finding is triaged as any other, and the index is updated in the change
