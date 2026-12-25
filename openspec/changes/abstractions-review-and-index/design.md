@@ -109,8 +109,9 @@ The lens text states, for each class, what a finding must hold:
 - **go around it**: reported only when the change gives no reason or a
   reason that does not hold against the code.
 
-A finding about code without a caller is not one of the four classes and
-needs no existing abstraction. Its evidence is the definition, the call
+A part of a shared abstraction that lost its last use is "narrow it". A
+finding about other code without a caller, a helper of one module, is not
+one of the four classes and needs no existing abstraction. Its evidence is the definition, the call
 that the change removed, and the search that found no other caller; code
 that only tests call counts as code without a caller. The rule "leave out a
 finding that cites no existing abstraction" is for bypass findings only.
@@ -162,9 +163,11 @@ profile drifts from revmux at each release.
 The synthesis and verify prompts stay stock. revmux's verify prompt calls a
 path that no caller reaches immaterial, and its synthesis can move a defect
 in untouched code to the pre-existing list. So a no-caller finding can
-leave `findings`. The driver therefore reads the `immaterial` and
-`pre_existing` lists of an abstractions round too, and triages each
-no-caller entry there that this change caused (the lens puts the removed
+leave `findings`, and so can a mismatch between an index entry and the
+code. The driver therefore reads the `immaterial` and `pre_existing` lists
+of every round that carries the lens, the spec review rounds included, and
+triages each entry there that this change caused: a no-caller finding, and
+an index mismatch (the lens puts the removed
 call into the finding, which is how the driver tells). A verify prompt of
 our own in the tree would also apply to `opsx-spec` and fork a stock file.
 
@@ -181,9 +184,13 @@ What is done once per run, and kept: the archive root `<root>`, and the
 user's answer about a changed tree while that answer still applies.
 
 What is done again before the first round of each shipped profile
-(`opsx-spec` at step 3, `opsx-impl-abstractions` at step 10):
+(`opsx-spec` at step 3, `opsx-impl-abstractions` at step 10), and the
+comparison also before every later round of a shipped profile, since a fix
+of the run can change a shipped lens between two abstractions rounds:
 
-- the comparison of the tree with the merge base. Local plugins load in
+- the comparison of the tree with the base of the implementation (D5). The
+  merge base of the branch is the wrong commit for work on a long-lived
+  branch, where it is the head itself. Local plugins load in
   place, so the apply step of the same run can change a shipped lens after
   the spec review compared the tree. A tree that was unchanged and now
   differs is a question to the user, as a changed tree is at step 3;
@@ -266,8 +273,8 @@ the second. So the fixes of a round never fire the rerun for themselves.
 shared abstraction's contract, or adds, removes or changes a use or a
 bypass of one. The driver reads that from the diff: a file that an index
 entry locates, a call that an earlier abstractions round cited, a new
-direct call to something an existing abstraction wraps, or a removed or
-changed call to an existing shared abstraction. When it cannot rule it
+direct call to something an existing abstraction wraps, or an added,
+removed or changed call to an existing shared abstraction. When it cannot rule it
 out, the range qualifies: one round costs minutes. A re-entry after a
 verification fix that touches no abstraction therefore runs no
 abstractions round.
@@ -395,10 +402,11 @@ checked and "before step 6" is past. Decided by the council (Q11):
   stop the run at the cap for a minor.
 - **The question says what will review the fix.** When an "extend it"
   finding comes from an abstractions round after the loop, the question
-  states it: "a round of the loop" (a gating finding after a clean exit
-  below five); "verification only" (a minor alone, or no loop round
-  left); or "it depends on a decision that is still open", when another
-  gating finding of the same batch is undecided. The decider can then
+  states it, by the first of these that holds: no loop round is left:
+  "verification only"; the finding gates, or a gating fix of the same
+  batch is already made: "a round of the loop"; a gating finding of the
+  same batch is still undecided: "it depends on a decision that is still
+  open"; otherwise: "verification only". The decider can then
   weigh "extend" against "go around it" with that fact.
 - **A refactor beyond the change.** The driver asks the user at once, not
   the council: leave the bypass and record it in `design.md` as "go around
@@ -410,7 +418,7 @@ checked and "before step 6" is past. Decided by the council (Q11):
 Step 1 adds two sentences to the instruction it already passes: list in
 `design.md`, under "Abstractions this change touches", every existing
 shared abstraction the change touches with its location and one class, or
-say that it touches none; and, when `docs/architecture.md` exists and the
+say that it touches none; and, when the project has an index (D6) and the
 change adds, extends, narrows or removes a shared abstraction, give
 `tasks.md` a task that updates the index in the group that makes that
 change. The entry check of step 3 does not test the list: the lens does.
@@ -456,7 +464,9 @@ text does the rest.
 | `header` | prints `assets/header.md` | 0 |
 
 "Holds the pointer" is the heading line `## Shared abstractions` of
-`assets/pointer.md`. That is what makes a second run add nothing. "Names
+`assets/pointer.md` with the string `docs/architecture.md` in the lines
+under it, up to the next heading. A heading alone, over other text, is not
+the pointer. That is what makes a second run add nothing. "Names
 the path only" is a mention of `docs/architecture.md` without that heading:
 a project with a hand-written document often has such a line, and it does
 not say when to read or update the index. The skill shows those lines and

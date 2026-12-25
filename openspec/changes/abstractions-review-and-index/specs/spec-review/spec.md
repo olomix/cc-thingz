@@ -124,14 +124,14 @@ report.
 
 ### Requirement: A shipped tree inside the reviewed checkout is trusted only when unchanged
 When the shipped tree lies inside the repository under review, the driver
-SHALL compare the tree with the merge base of the branch before the first
-round of each shipped profile. An unchanged tree SHALL be used without a
+SHALL compare the tree with the base of the implementation before every
+round of a shipped profile. An unchanged tree SHALL be used without a
 question and named in the report. A changed tree SHALL become a question to
 the user: review with the branch's tree, stop the run, or, when the merge
 base holds the profile the round runs, review with the merge base's tree.
 
 #### Scenario: The plugin is installed from the reviewed repository and the tree is unchanged
-- **WHEN** the shipped tree is inside the repository and does not differ from the merge base
+- **WHEN** the shipped tree is inside the repository and does not differ from the base of the implementation
 - **THEN** the driver runs the round with it and asks nothing
 - **AND** the report says that the tree came from the reviewed checkout
 
@@ -163,6 +163,10 @@ base holds the profile the round runs, review with the merge base's tree.
 - **WHEN** the merge base's tree is in use
 - **THEN** its temporary worktree stays until the last round of a shipped profile in the run, and is removed on every exit
 
+#### Scenario: Work on a long-lived branch
+- **WHEN** the change was committed on a long-lived branch, where the merge base is the head itself
+- **THEN** the comparison still uses the base of the implementation, and a tree the change edited is seen as changed
+
 ### Requirement: A reviewer whose model is gone is the user's question
 Before it runs a degraded round of a shipped profile again, in the spec
 review or in the final review, the driver SHALL look
@@ -177,3 +181,33 @@ once, and SHALL run the round again only after the answer.
 #### Scenario: A retired model of the Claude reviewer
 - **WHEN** the Claude reviewer degrades with a reason that names no model, and its raw log in the round's `agents/` folder holds a message that the selected model does not exist or is not available
 - **THEN** the driver asks the user before any rerun and names the model and the profile file
+
+### Requirement: Spec review rounds keep the user's task archive
+The driver SHALL read the task archive root that revmux resolves without the
+shipped tree, and SHALL pass it as an absolute `--tasks-dir` on every
+command of a round of a shipped profile that accepts that option, in the
+spec review and in the abstractions round of the final review, so that all
+rounds of one change share one archive. The revmux
+skill's preflight accepts no such option and SHALL get the configuration
+directory and the profile only.
+
+#### Scenario: The user keeps the archive outside the repository
+- **WHEN** the user's revmux configuration sets a task archive root
+- **THEN** `revmux config`, `revmux new`, the launch and the task inventory of a spec review round carry that root as `--tasks-dir`
+- **AND** the spec review creates no task directory under the repository's `.revmux/`
+
+#### Scenario: The preflight
+- **WHEN** the driver runs the revmux skill's preflight for a spec review round
+- **THEN** the command carries the profile and `--config-dir` and no `--tasks-dir`
+
+#### Scenario: The round runs from a checkout of the merge base
+- **WHEN** the branch changes `.revmux/`, so that the revmux skill runs the round from a temporary checkout
+- **THEN** the archive root is not inside that checkout, and it is the same root for every round of the task
+
+#### Scenario: No archive root is configured
+- **WHEN** no configuration sets a task archive root
+- **THEN** the spec review rounds and the final review rounds use the same default root
+
+#### Scenario: The abstractions round of the final review
+- **WHEN** the driver runs the abstractions round of the final review
+- **THEN** its commands carry the same root as `--tasks-dir`, except the preflight

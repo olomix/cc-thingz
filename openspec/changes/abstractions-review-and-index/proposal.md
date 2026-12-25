@@ -42,12 +42,14 @@ In the opsx-flow plugin:
   architecture index when the change adds, extends, narrows or removes a
   shared abstraction and the project has an index.
 - Review scopes name `docs/architecture.md` and the entries the change
-  touches when the file exists. Without it the lens works by search and the
+  touches when the project has an index (the file has a `## Index`
+  section). Without one the lens works by search and the
   final report says so once. A mismatch between index and code that the
   change did not cause is reported and not fixed.
 - **BREAKING** for the final review loop: steps 10 to 12 follow the revmux
-  skill's loop mode. Every round reviews the whole diff from the start
-  commit, only critical and major findings start another round, and the
+  skill's loop mode. Every round reviews the whole diff from the base of
+  the implementation (the run's start commit stays the undo point only),
+  only critical and major findings start another round, and the
   loop ends at five rounds. The sentence of step 11 that repeats the review
   after every commit, on the fix commit only, is removed.
 - The preparation of the shipped prompt tree (the in-checkout check, the
@@ -92,7 +94,11 @@ opsx-flow never creates the index.
 ### Modified Capabilities
 
 - `spec-review`: the shipped profile gives each reviewer three lenses, not
-  two, and the architect lens no longer carries the reuse question.
+  two, and the architect lens no longer carries the reuse question. The
+  rules for the shipped tree (its `--config-dir`, the archive root, the
+  two configuration checks, the tree inside the checkout, the idle timeout,
+  a model that is gone) hold for every round of a shipped profile, so also
+  for the abstractions round of the final review.
 
 ## Impact
 
@@ -111,6 +117,7 @@ opsx-flow never creates the index.
 - `README.md`: the opsx-flow section, a new architecture-index section, the
   Development commands. `plugins/opsx-flow/.claude-plugin/plugin.json`:
   version 0.5.0.
-- Main spec `openspec/specs/spec-review/spec.md`: two requirements change.
+- Main spec `openspec/specs/spec-review/spec.md`: eight requirements
+  change.
 - Dependencies: unchanged for opsx-flow. The new plugin's script is plain
   Bash 3.2 with no tool beyond the POSIX ones.

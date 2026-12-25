@@ -20,7 +20,7 @@ and SHALL run no abstractions round between the rounds of the loop.
 - **THEN** the abstractions round and the triage of its findings come before the first round of the loop
 
 #### Scenario: No round between the rounds of the loop
-- **WHEN** a fix of the loop's second round adds a bypass
+- **WHEN** a fix of a gating finding of the loop's second round adds a bypass
 - **THEN** the third round of the loop runs next, and the abstractions round waits until the loop ends
 
 #### Scenario: The loop keeps its own configuration
@@ -52,7 +52,8 @@ place of loop mode's starting commit, which stays the undo point only.
 A finding gates when it is critical or major, the triage does not reject
 it, and no exclusion of the round's scope covers it. After a round of the
 loop the driver SHALL start another round only when it fixed a gating
-finding of that round. A round with no gating finding SHALL end the loop. The driver SHALL fix
+finding of that round. A round with no gating finding SHALL end the loop;
+only a gating fix of the abstractions round after it can resume it. The driver SHALL fix
 the accepted minor findings of that round and SHALL start no round for
 them.
 

@@ -30,8 +30,9 @@ The lens SHALL direct a reviewer to give every finding about an existing
 abstraction one class: use it
 (the abstraction fits as it is), extend it (it lacks something the change
 needs, which the finding names), narrow it (the change removes the last use
-of a part, which is to be removed with its tests and documentation), or go
-around it (a direct use is right here, with the reason).
+of a part of a shared abstraction, which is to be removed with its tests
+and documentation), or go around it (a direct use is right here, with the
+reason).
 
 #### Scenario: The four classes
 - **WHEN** the lens text is read
@@ -115,13 +116,23 @@ revmux task of its own that the loop never uses.
 - **THEN** the abstractions round and the loop still run in two different tasks, each named by the driver
 
 ### Requirement: A no-caller finding is triaged whatever list revmux puts it in
-The driver SHALL triage a no-caller finding of an abstractions round that
-this change caused also when the verify stage of revmux moved it to the
-list of immaterial or pre-existing findings.
+The driver SHALL triage a no-caller finding, and a mismatch between an
+index entry and the code, that this change caused also when revmux moved it
+to the list of immaterial or pre-existing findings. This SHALL hold for
+every round that carries the lens, in the spec review and in the final
+review.
 
 #### Scenario: The verify stage calls it immaterial
 - **WHEN** an abstractions round lists, as immaterial, a helper that lost its last caller in this change
 - **THEN** the driver triages it by the rules for a no-caller finding
+
+#### Scenario: A plan that leaves a helper without a caller
+- **WHEN** a spec review round lists, as immaterial, a helper that the plan leaves without a caller
+- **THEN** the driver triages it
+
+#### Scenario: An index mismatch the change caused, in the pre-existing list
+- **WHEN** a round lists as pre-existing an index entry that the change itself made wrong
+- **THEN** the driver triages it and updates the index in the change
 
 #### Scenario: Dead code the change did not cause
 - **WHEN** such a list holds code that had no caller before the change
@@ -150,6 +161,10 @@ changes a use or a bypass of one, or when it cannot rule that out.
 #### Scenario: A fix adds a bypass
 - **WHEN** a fix of the review loop adds a direct call beside an existing abstraction
 - **THEN** after the loop ends the driver runs one abstractions round whose scope is every commit since the recorded head, and writes both records again
+
+#### Scenario: A fix adds a use
+- **WHEN** a fix adds a call to an existing shared abstraction
+- **THEN** the driver runs the round
 
 #### Scenario: A fix removes a use
 - **WHEN** a fix deletes a call to an existing shared abstraction and puts nothing in its place
@@ -284,16 +299,24 @@ the loop, the question to the council or the user SHALL say what will
 review the fix: a round of the loop, verification only, or that it depends
 on a decision that is still open.
 
+#### Scenario: No loop round is left
+- **WHEN** the loop has no round left
+- **THEN** the question says that verification is the only check of the fix, whatever the severity
+
 #### Scenario: A minor finding after the loop
-- **WHEN** the finding is minor and no gating finding of the same batch is open
+- **WHEN** a loop round is left, the finding is minor, and the batch holds no gating finding, fixed or open
 - **THEN** the question says that verification is the only check of the fix
+
+#### Scenario: A gating fix of the batch is already made
+- **WHEN** a loop round is left, the finding is minor, and a gating finding of the same batch is already fixed
+- **THEN** the question says that a round of the loop reviews the fix
 
 #### Scenario: A major finding after a clean loop
 - **WHEN** the finding is major and the loop ended clean below five rounds
 - **THEN** the question says that a round of the loop reviews the fix
 
 #### Scenario: Another gating finding is undecided
-- **WHEN** the finding is minor and another, gating finding of the same batch is not decided yet
+- **WHEN** a loop round is left, the finding is minor, and another, gating finding of the same batch is not decided yet
 - **THEN** the question says that the review of the fix depends on that decision
 
 ### Requirement: The design lists the abstractions the change touches
@@ -329,7 +352,7 @@ SHALL work by search alone, the driver SHALL NOT create or extend the
 file, and the final report SHALL say once that there was no index.
 
 #### Scenario: A project with an index
-- **WHEN** the driver writes the scope of a spec review round and `docs/architecture.md` exists
+- **WHEN** the driver writes the scope of a spec review round and `docs/architecture.md` has a `## Index` section
 - **THEN** the scope names the file and the entries whose locations hold a path the change touches
 
 #### Scenario: A project without an index

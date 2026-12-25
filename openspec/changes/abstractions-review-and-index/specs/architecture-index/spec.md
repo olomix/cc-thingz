@@ -128,8 +128,12 @@ the skill SHALL skip this step without an error.
 - **THEN** the skill adds an active `context` with the line
 
 #### Scenario: A second run on an OpenSpec project
-- **WHEN** the active `context` already names the index
+- **WHEN** the active `context` already tells a proposer to read the index
 - **THEN** the file does not change
+
+#### Scenario: The context names the path without the instruction
+- **WHEN** the active `context` mentions `docs/architecture.md` for another purpose and does not tell a proposer to read it
+- **THEN** the skill adds the line
 
 #### Scenario: No OpenSpec
 - **WHEN** the project has no `openspec/` folder
@@ -163,8 +167,9 @@ change the index only after the user confirms.
 The plugin SHALL ship a script that, with no model, lists the entries of an
 index with their paths, reports each path that does not exist and each
 entry without a path, and reports for each instruction file whether it
-exists, where it resolves to, whether it holds the shipped pointer and
-whether it names the index in other words. The script
+exists, where it resolves to, whether it holds the shipped pointer (its
+heading with the path under it) and whether it names the index in other
+words. The script
 SHALL exit with a status that tells a current index from one with
 differences and from a missing one.
 
@@ -179,6 +184,10 @@ differences and from a missing one.
 #### Scenario: No index
 - **WHEN** the script checks a project with no `docs/architecture.md`, or with one that has no `## Index` section
 - **THEN** it says so and exits with the status for a missing index
+
+#### Scenario: A heading alone
+- **WHEN** an instruction file has a `## Shared abstractions` heading over text that does not name `docs/architecture.md`
+- **THEN** the script does not report it as holding the pointer
 
 #### Scenario: The pointer state
 - **WHEN** the script reports the instruction files of a project where `AGENTS.md` links to `CLAUDE.md`
