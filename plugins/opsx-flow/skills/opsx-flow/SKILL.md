@@ -29,9 +29,9 @@ deploying stay with the user.
 
 It also stands in for the confirmation that `openspec-update-change` asks
 of a user before each write: an accepted finding or an applied decision is
-that confirmation for the revisions that carry it out, in steps 4, 8, 10
-and 11, and the entry check of step 3 is the confirmation for the revision
-it requires. A revision the skill proposes beyond that is not written:
+that confirmation for the revisions that carry it out, in steps 4, 8, 10,
+11 and 12, and the entry check of step 3 is the confirmation for the
+revision it requires. A revision the skill proposes beyond that is not written:
 queue it as a non-obvious question.
 
 The loop runs inside this skill, in this session. It is not `/loop`: the
@@ -83,6 +83,11 @@ check in this skill ignores `.opsx-flow/`. Stage files by path, never with
 4. **Rejected findings** — finding, place, reason.
 5. **Fix history** — for each finding fixed: mechanism + place, each fix
    tried, and the round. This is how a recurrence is detected.
+6. **The base** — the base of the implementation, the change's first
+   commit, and how the base was resolved (see The base of the
+   implementation).
+7. **Abstractions review** — for each abstractions round, the commit it
+   reviewed and the head after its triage (step 12).
 
 On a resume the file may already exist: read it first, and add to it.
 Pass items 1–4 into every revmux round as context, and repeat items 3–4 in
@@ -91,6 +96,19 @@ review round the scope also names `context/brief.md` of that round and the
 section of `design.md` that holds the architecture decision, by its own
 name: revmux's verify stage reads the scope and not the context. Never
 write a round's `input/profile.md`: it replaces the project's own profile.
+
+**The architecture index.** A project has an index when
+`docs/architecture.md` has a `## Index` section. Then the scope of every
+spec review round and of every abstractions round also names that file and
+the headings of the entries whose `Location` paths contain, or are
+contained in, a path the change touches. For an abstractions round take
+the touched paths from `git diff --no-renames --name-only` of its range, so
+that the old path of a moved file counts. For a spec review round take them
+from the paths that the artifacts name: the diff of a plan lists only the
+artifacts. The scope of a spec review round also names the section
+"Abstractions this change touches" of `design.md`. Read the index
+yourself. Without an index, add nothing: never create the file, and never
+add the section to a document that has none.
 
 ## "Changed" means a commit
 
@@ -109,11 +127,21 @@ were changes" test below is "did that step or loop commit".
    A refactor that serves only what the change needs is the first task
    group of `tasks.md`. A refactor that goes beyond the original prompt
    changes the scope: ask the user before step 2 (see Asking the user).
-   Write the brief. Do not commit yet.
+   Add two more sentences to that instruction. First: list in `design.md`,
+   under "Abstractions this change touches", every existing shared
+   abstraction the change touches, each with its location and one class,
+   **use it**, **extend it**, **narrow it** or **go around it**, or say
+   that it touches none. Second, only when the project has an index (a
+   `docs/architecture.md` with a `## Index` section): when the change
+   adds, extends, narrows or removes a shared abstraction, give `tasks.md`
+   a task that updates the index, in the group that makes that change.
+   Create no index yourself, and add no section to a document that has
+   none. Write the brief. Do not commit yet.
 2. **Branch and commit.** Choose the branch (see Branch), switch to it with
    the new artifacts still uncommitted, and commit them there. Every later
    fix then lands on top of this commit, so the history keeps the proposal
-   as it was first written.
+   as it was first written. Record the base of the implementation in the
+   brief (see The base of the implementation).
 3. **Spec review.** Run `revmux:revmux` in the overlay (watch) form over
    the change directory `openspec/changes/<change>/`. Goal of the round:
    do the artifacts deliver the original prompt and the explore answers;
@@ -134,52 +162,11 @@ were changes" test below is "did that step or loop commit".
    - **Validation.** Run
      `openspec validate <change> --type change --strict --no-interactive`
      (see Validation). Start no round while it fails.
-   - **The prompt tree.** The plugin ships the profile and its lenses in
-     `${CLAUDE_SKILL_DIR}/revmux`. Resolve that folder to an absolute
-     path; it is `<tree>` below. Copy nothing from it into the project's
-     `.revmux/` or into the user's revmux configuration. If
-     `git rev-parse --show-toplevel` contains `<tree>`, the plugin is
-     installed from the repository under review: run
-     `git diff --quiet <merge-base> -- <tree>`. Unchanged: use the tree,
-     and say in the report that it came from the reviewed checkout.
-     Changed: ask the user once per run whether to review with the
-     branch's tree or to stop the run. Offer the merge base's tree as a
-     third option only when the merge base holds
-     `prompts/profiles/opsx-spec.md` at that path; take it from a
-     temporary `git worktree` of the merge base, keep that worktree for
-     every round and rerun of the spec review, and remove it when the
-     spec review ends, whatever way it ends. This answers the revmux skill's own rules check for
-     an explicit `--config-dir` inside the checkout.
-   - **The archive.** Read `paths.tasks_dir` from a plain `revmux config`
-     (no `--config-dir`), run in the checkout under review; it is
-     `<root>` below. When the revmux skill isolates the round in a
-     checkout of the merge base, because the branch changes `.revmux/`,
-     take the root by that skill's isolation rule and never from a path
-     inside that checkout. One task keeps one root.
-   - **Both configurations.**
-     `revmux config --config-dir <tree> --tasks-dir <root>` must succeed
-     and list the profile `opsx-spec`. A plain `revmux config` must
-     succeed too: it is the configuration of step 10, and a project copy
-     of the profile without the lenses it names breaks it. Then run the
-     revmux skill's preflight, `preflight.sh opsx-spec --config-dir <tree>`.
-     If one of the three fails, start no round and ask the user, naming
-     the cause. If the project layer the round runs with holds a profile
-     `opsx-spec` or a lens with a shipped name, name that file in the
-     report. If the branch adds such a file and the revmux skill's
-     isolation leaves it out, say in the report that it was not used.
+   - **The prompt tree.** Do "The prompt tree" below for the profile
+     `opsx-spec`.
 
-   In every round of this step:
-   - Pass `--config-dir <tree>` on every revmux command of the round: the
-     revmux skill's `preflight.sh` and `task-state.sh`, `revmux config`,
-     `revmux new`, the launch and `revmux web`. Pass `--tasks-dir <root>`
-     on all of them except `preflight.sh`, which rejects it.
-   - Pass `--profile=opsx-spec` on the launch command. `preflight.sh`
-     takes the profile as its first argument, with no option name:
-     `preflight.sh opsx-spec --config-dir <tree>`. `task-state.sh` and the
-     other commands take no profile.
-   - Step 10 gets none of these flags: it keeps its own configuration.
-   - Pass `--idle-timeout=7m` and `--hard-timeout=45m` on the launch
-     command (see Review timeout).
+   Every round of this step is a round of that shipped profile: launch it
+   with `--profile=opsx-spec` and the flags that "The prompt tree" gives.
 4. **Triage the findings** (see Triage). Make the artifact fixes as
    "Artifact fixes" there says, validate, and commit the fixes. In the
    triage of a recheck, and of the last round that a decision asked for,
@@ -214,24 +201,235 @@ were changes" test below is "did that step or loop commit".
 7. **Verify.** Run `openspec-verify-change`.
 8. **Triage** every CRITICAL, WARNING and SUGGESTION. Validate before a
    commit that edits an artifact. Commit the fixes.
-9. If step 8 committed, go to step 7.
-10. **Final review.** Run `revmux:revmux` in the overlay form, loop mode
-    (its `references/loop.md`), over the whole implementation: the branch,
-    or the commits since the start commit. Goal: the code is correct and
-    does what the change's specs and the brief say. In every iteration of
-    that loop, run
+9. **Again or on.** If step 8 committed, go to step 7. Keep count of
+   whether any pass of steps 7 to 9 committed since the last final review.
+   When a pass commits nothing: after a final review, go to step 10 again,
+   with a new count for its loop, if an earlier pass of this cycle
+   committed, and to step 13 if none did; before any final review, go to
+   step 10.
+10. **Final review.** Goal: the code is correct and does what the change's
+    specs and the brief say. Two parts, each over the whole
+    implementation: the diff from the base of the implementation to the
+    head (see The base of the implementation, and derive the base again at
+    each entry into this step).
+    - **The abstractions round**, when none ran yet in this run, or when
+      the commits since the recorded post-triage head qualify under the
+      rerun rule of step 12. Otherwise start the loop at once. It is one
+      revmux round of the shipped profile `opsx-impl-abstractions` (see
+      The prompt tree), in the revmux task `<change>-abstractions`. Its
+      scope is the whole implementation the first time, and every commit
+      since the post-triage head later. Triage it (step 11) before the
+      loop starts.
+    - **The loop.** Run `revmux:revmux` in the overlay form, loop mode
+      (its `references/loop.md`), in the revmux task `<change>`, with the
+      user's ordinary revmux configuration. Loop mode's rules decide the
+      scope of each round (cumulative, from the base, with every exclusion
+      of the earlier rounds), the profile of a later round, and the batch
+      rule for findings in executed text. Run no abstractions round
+      between the rounds of the loop.
+
+    Name both task ids yourself on every revmux command. The revmux skill
+    otherwise matches a task by its branch, and both tasks are on one
+    branch: give the task file of `<change>-abstractions` no `branch` line.
+
+    **What gates.** A finding gates when it is critical or major, the
+    triage does not reject it, and no exclusion of the round's scope covers
+    it. Start another round of the loop only after you fixed a gating
+    finding of the last one. A round whose only majors are rejected or
+    excluded is a clean round. A commit of minor fixes starts no round.
+
+    **The end comes first.** Test these before any fix for the round's
+    gating findings, and at the first that holds start no further round:
+    a round with no gating finding (the clean end); a round whose count of
+    gating findings in executable code is not lower than the round before
+    and that repeats one of them; the fifth round; fixes that have grown
+    the implementation well past its size at the first round. In the last
+    three cases fix nothing more for that round's gating findings, report
+    what is open and ask the user (see Asking the user), also where
+    "Recurring findings" would try a different fix. The batch rule for
+    executed text is inside the cap: when every gating finding of a round
+    is in the skill text or a prompt file and the round is not the fifth,
+    fix them in one batch and run one confirming round that reports
+    nothing below major; the loop ends with that round, and if it returns
+    a gating finding, report it and ask the user. In the fifth round there
+    is no confirming round. A degraded round is run again and is no round
+    of the loop; this takes the place of loop mode's rule to stop on it.
+
+    In every iteration, run
     `openspec validate <change> --type change --strict --no-interactive`
     before a commit that edits an artifact.
-11. **Triage** the findings. Run
+11. **Triage** every round of step 10 and step 12, the abstractions rounds
+    included (see Triage): fix an obvious finding, and get a decision for
+    another before the next round. This takes the place of loop mode's "no
+    questions until it stops": the council keeps the loop automatic. Fix
+    the accepted minors of the last round; they start no round. Run
     `openspec validate <change> --type change --strict --no-interactive`
-    before a commit that edits an artifact. Commit. If this committed, go
-    to step 10; that round reviews the fix commit.
-12. If any round of the 10–11 loop committed, go to step 7.
+    before a commit that edits an artifact. Commit.
+12. **After the loop ends.** After every end of the loop, the clean one and
+    the stops alike, test the commits since the recorded post-triage head
+    with the rerun rule. When the end asked the user, do it after the
+    answer, and only if the run goes on.
+    - **The rerun rule.** The range qualifies when a commit in it changes
+      a shared abstraction's contract, or adds, removes or changes a use
+      or a bypass of one. Read that from the diff: a file that an index
+      entry locates, a call that an earlier abstractions round cited, a
+      new direct call to something an existing abstraction wraps, or an
+      added, removed or changed call to an existing shared abstraction.
+      When you cannot rule it out, the range qualifies.
+    - If the range qualifies, run one abstractions round over all commits
+      of the range: one round for all of them, not one for each. Before
+      you triage it, find out how the loop ended.
+    - **A loop round is left** when the loop ended below five rounds at a
+      clean round that is not the confirming round of the executed-text
+      batch. Triage the abstractions round as usual (step 11). A fix of a
+      gating finding of it is a gating fix like any other: resume the loop
+      with its next round, same count, cumulative from the base. When the
+      loop ends again, do step 12 again. Accepted minors are fixed and
+      start no round.
+    - **No loop round is left** after the fifth round, a repeated finding,
+      fixes that grew the change, or the confirming round of the
+      executed-text batch, clean or not and also below five. Reject the
+      invalid findings of the abstractions round first. Every gating
+      finding that remains is reserved for the user before any fix and
+      before any council hand-over, an obvious one included. Ask (see
+      Asking the user): fix it, with verification as the only check; leave
+      it, recorded as open in the brief and the Report, and for a bypass
+      that stays also in the design's list as "go around it" with the
+      reason; or stop the run. Triage the minors as usual.
+    - **Two records.** For every abstractions round keep two commits in
+      the brief. Write the commit the round reviewed when the round ran.
+      Write the head after its triage only after every authorized fix of
+      that round, a fix the user approved included, and every edit that
+      records an open finding is committed. The rerun rule and the scope
+      of the next abstractions round use the second, so the fixes of a
+      round never start another round for themselves.
+    - If the final review committed anything, in the loop or in any
+      abstractions round, go to step 7. Otherwise go to step 13.
 13. **Done.** Report.
 
-If a fix in steps 8 or 11 changes behavior that the specs describe, update
-the artifacts in the same commit (the `openspec-update-change` skill), so
-code and specs agree.
+If a fix in steps 8, 11 or 12 changes behavior that the specs describe,
+update the artifacts in the same commit (the `openspec-update-change`
+skill), so code and specs agree.
+
+## The prompt tree
+
+The plugin ships two revmux profiles and their lenses in
+`${CLAUDE_SKILL_DIR}/revmux`: `opsx-spec` for the spec review (step 3) and
+`opsx-impl-abstractions` for the abstractions round of the final review
+(steps 10 and 12). A round that runs one of them is "a round of a shipped
+profile" below. Resolve that folder to an absolute path; it is `<tree>`
+below. Copy nothing from it into the project's `.revmux/` or into the
+user's revmux configuration. A run that starts at step 10 does this
+section before its abstractions round.
+
+Once per run, before the first round of a shipped profile:
+
+- **The archive.** Read `paths.tasks_dir` from a plain `revmux config`
+  (no `--config-dir`), run in the checkout under review; it is `<root>`
+  below. When the revmux skill isolates the round in a checkout of the
+  merge base, because the branch changes `.revmux/`, take the root by
+  that skill's isolation rule and never from a path inside that checkout.
+  One task keeps one root.
+
+Before the first round of each shipped profile, `opsx-spec` and
+`opsx-impl-abstractions`, and the comparison of the first item also before
+every later round of a shipped profile, because the apply step and every
+fix of the run can change a shipped file:
+
+- **The tree inside the checkout.** If `git rev-parse --show-toplevel`
+  contains `<tree>`, the plugin is installed from the repository under
+  review: run `git diff --quiet <base> -- <tree>`, where `<base>` is the
+  base of the implementation. Unchanged: use the tree, and say in the
+  report that it came from the reviewed checkout. Changed: ask the user
+  whether to review with the branch's tree or to stop the run. Offer the
+  base's tree as a third option only when the base holds
+  `prompts/profiles/<profile>.md` at that path, for the profile the round
+  runs. The answer holds for the later rounds of the run while it still
+  applies. A tree that was unchanged and now differs is a new question.
+  So is a base's tree in use that lacks the profile of the next round:
+  then the options are the branch's tree and stopping the run. Take the
+  base's tree from a temporary `git worktree` of the base; keep that
+  worktree until the last round of a shipped profile in the run, and
+  remove it on every exit of the run. This answers the revmux skill's own
+  rules check for an explicit `--config-dir` inside the checkout.
+- **Both configurations.**
+  `revmux config --config-dir <tree> --tasks-dir <root>` must succeed and
+  list the profile the round runs. A plain `revmux config` must succeed
+  too: it is the configuration of the final review's loop, and a project
+  copy of a shipped profile without the lenses it names breaks it. Then
+  run the revmux skill's preflight,
+  `preflight.sh <profile> --config-dir <tree>`. If one of the three fails,
+  start no round and ask the user, naming the cause. If the project layer
+  the round runs with holds a profile with a shipped name or a lens with a
+  shipped name, name that file in the report. If the branch adds such a
+  file and the revmux skill's isolation leaves it out, say in the report
+  that it was not used.
+
+In every round of a shipped profile:
+
+- Pass `--config-dir <tree>` on every revmux command of the round: the
+  revmux skill's `preflight.sh` and `task-state.sh`, `revmux config`,
+  `revmux new`, the launch and `revmux web`. Pass `--tasks-dir <root>` on
+  all of them except `preflight.sh`, which rejects it.
+- Pass `--profile=<profile>` on the launch command. `preflight.sh` takes
+  the profile as its first argument, with no option name:
+  `preflight.sh <profile> --config-dir <tree>`. `task-state.sh` and the
+  other commands take no profile.
+- Pass `--idle-timeout=7m` and `--hard-timeout=45m` on the launch command
+  (see Review timeout).
+
+The loop of the final review gets none of these flags: it keeps the
+user's ordinary configuration.
+
+## The base of the implementation
+
+"The whole implementation" is the diff from the base of the
+implementation to the head. The base is also what the shipped tree is
+compared with (The prompt tree) and what decides whether the change caused
+a mismatch with the index (Triage). It takes the place of loop mode's
+"starting commit" for the scope of a round; the start commit of the run
+stays the undo point. `P` is the change's first commit, `B0` its parent,
+`H` the head.
+
+1. **The first commit.** `P` is what
+   `git log --full-history --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`
+   prints. One commit: that is `P`. More than one: the `P` that the brief
+   records, when it is one of them; with no such record, ask the user with
+   the commits listed. `B0` is `P^`.
+2. **Eligible branches.** Every long-lived branch `L` of the Branch
+   section's list, the remote's default branch included, that exists, is
+   not the current branch and does not contain `H`
+   (`git merge-base --is-ancestor <H> <L>` exits 1). In every
+   `--is-ancestor` test only exit 0 is "yes" and only exit 1 is "no". A
+   higher status is an error: derive no base from it and ask the user,
+   naming the command.
+3. **The candidates.** For each eligible `L`, every commit `m` that
+   `git merge-base --all <H> <L>` prints, each distinct commit once:
+   - `m` is `B0` or an ancestor of `B0`: ignore it.
+   - `P` is `m` or an ancestor of `m`: `L` holds commits of the change
+     itself. `m` is a candidate for a question.
+   - `B0` is an ancestor of `m` and `m` does not hold `P`: `m` is a
+     candidate for the forward move.
+   - `m` is neither an ancestor nor a descendant of `B0`: a candidate for
+     a question.
+4. **The result.**
+   - No candidate: the base is `B0`.
+   - Every candidate is one for the forward move, one of them is a
+     descendant of all the others or there is only one, and `P` is on the
+     first-parent line of the branch
+     (`git rev-list --first-parent <H> ^<B0>` lists `P`): the base is that
+     commit. A long-lived branch that was merged in after the proposal
+     brought the work of others, which is not the change.
+   - Anything else: ask the user, not the council. List `B0` and each
+     distinct candidate with its `git diff --shortstat <commit>..<H>`. The
+     options: `B0`; with one candidate, that commit, and with more,
+     "another listed commit", named in text; "stop the run".
+5. **When.** Step 2 records the base in the brief, with `P` and how the
+   base was resolved. Derive it again at a start later than step 2 and at
+   each entry into the final review, never between the rounds of one loop.
+   A recorded resolution, a user's answer included, stands while the
+   derivation returns the same `P` and the same candidates. A base that
+   changed is written into the brief and named in the Report.
 
 ## Validation
 
@@ -239,7 +437,8 @@ code and specs agree.
 gate. Run it before the first spec review round, on entry to step 6
 whatever step the run started at, and before every commit that edits a
 planning artifact: the entry check of step 3, step 4, after a council or
-user decision, step 8, every iteration of step 10's loop, and step 11. A
+user decision, step 8, every iteration of step 10's loop, step 11 and
+step 12. A
 commit of `openspec-apply-change` that only marks tasks done is exempt.
 
 The gate is the exit status: a zero exit with informational lines is
@@ -313,6 +512,57 @@ fix outside the options, a council's `CUSTOM` or the user's own text,
 states its sequel in the same words; when it states none after the
 recheck, the sequel is "then review the fix". After the last round no
 sequel applies: the fix is applied and the run goes to step 6.
+
+**Abstraction findings.** The lens `opsx-abstractions` gives a finding
+about an existing abstraction one class: use it, extend it, narrow it or
+go around it; a finding about other code without a caller has no class.
+The conditions below are necessary, not sufficient: "Blockers of a
+recheck" still decides a major or critical finding of the spec review's
+recheck and last round. In the spec review a fix is a revision of the
+artifacts; in the final review it is an edit of the code.
+
+- "Use it" is obvious only when the existing abstraction gives the same
+  behavior at that place, failures, defaults and side effects included,
+  and needs no change itself.
+- "Narrow it" and code without a caller are obvious only when this change
+  removed the last caller, the part is not exported, not documented as a
+  contract, not reached by a dynamic lookup or a hook, and no test
+  protects a supported contract. The removal takes the part's tests and
+  documentation with it.
+- "Extend it", "go around it" and every doubtful case are non-obvious.
+- Before apply, a refactor that only this change needs becomes tasks
+  before the tasks that use it. A refactor beyond the change is a question
+  to the user before step 6; a council's decision does not authorize it.
+- After apply, a decision to extend that serves only this change is made
+  in place, as the fix of the finding: the extension and the replacement
+  as one fix, with tests that fail on the old code. In the same commit add
+  the matching tasks to `tasks.md`, already checked, before the tasks that
+  use the extension; update the design's list of abstractions and the
+  delta specs where behavior changes; update the index entry when the
+  project has an index. Never go back to step 6 for it. The fix gates as
+  its finding does: a minor alone starts no round, and verification is the
+  check of its fix.
+- When an "extend it" finding comes from an abstractions round after the
+  loop, the question says what will review the fix, by the first of these
+  that holds. No loop round is left: "verification only". The finding
+  gates, or a gating fix of the same batch is already made: "a round of
+  the loop". A gating finding of the same batch is still undecided: "it
+  depends on a decision that is still open". Otherwise: "verification
+  only".
+- After apply, a refactor beyond the change is a question to the user at
+  once, not to the council: leave the bypass and record it in `design.md`
+  as "go around it" with the reason; do the refactor in this change, in
+  place as above; or stop the run.
+- revmux's verify stage can move a finding to the `immaterial` or the
+  `pre_existing` list. In every round that carries the lens, read those
+  two lists too, and triage each entry there that this change caused: a
+  no-caller finding (the lens puts the removed call into it), and a
+  mismatch between an index entry and the code.
+- **Index drift.** A mismatch between an index entry and the code that was
+  already there at the base of the implementation is listed in the Report
+  and nowhere else, also when the change touches that entry's code: no
+  fix, no commit, no question to the council. A mismatch that the change
+  caused is triaged, and the index is updated in the change.
 
 Fix all the obvious ones first, then get the decisions. For each fix sweep the same shape
 across the repo and every artifact at once. Prove each code fix with a
@@ -425,7 +675,8 @@ task and the troubles in "Keep going" stay with the user.
    and where they may search.
 7. Validate and commit as after any triage. The next review round judges
    the result when the loop rule of that step starts one: for the spec
-   review that is step 5, and a council's decision alone starts no round.
+   review that is step 5, for the final review steps 10 and 12, and a
+   council's decision alone starts no round.
 
 One council session serves the whole run, however many batches it gets.
 Close it with `council.sh close --session <id>` when the run ends (step 13),
@@ -484,6 +735,10 @@ its fix. Check the fix history in the brief on every triage.
 - **In a recheck of the spec review** a major or critical finding is a
   question at its first return already (see Triage, "Blockers of a
   recheck").
+- **In the loop of the final review** a gating finding in executable code
+  that repeats while the count of such findings did not fall ends the loop
+  with a question to the user (step 10). A repeated finding in executed
+  text follows the batch rule.
 - **Second return:** the fix needs a decision. Make it a non-obvious
   question: show each fix tried and why it failed, and offer the options.
 
@@ -499,9 +754,11 @@ every round. Pass it as a flag, never through a config file under
 
 revmux also stops a reviewer that gives no output for its idle timeout,
 2 minutes by default. A Codex reviewer whose stream died is silent for
-5 minutes before Codex itself opens a new one and goes on. In a spec
-review round pass `--idle-timeout=7m` on the launch command, as a flag
-too. In the final review (step 10) leave `--idle-timeout` at its default.
+5 minutes before Codex itself opens a new one and goes on. In a round of a
+shipped profile, in the spec review and in the abstractions round of the
+final review, pass `--idle-timeout=7m` on the launch command, as a flag
+too. In the loop of the final review leave `--idle-timeout` at its
+default.
 A Codex reviewer's log in the round's `agents/` folder stays empty until
 the reviewer finishes, so an empty log is not a hang: its live activity
 is in the newest session file under the Codex home
@@ -523,10 +780,10 @@ user says stop. Handle trouble and continue:
 | Trouble | Do |
 |---|---|
 | A revmux run exits 2 | Read its stderr log. If it names a failed write of the report, the review is complete: read `findings.json` from the round's archive. If it says that every source degraded, treat the round as a degraded one: the rows below apply, with the round's events and raw logs as the evidence. Otherwise run the round again |
-| A revmux run is degraded | Run the round again; a degraded run is not a clean round, and in the spec review it counts as no round of step 5. For a spec review round, see the next two rows first |
-| A spec review round is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer |
-| A spec review round is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
-| The configuration check of step 3 fails | Start no round. Ask the user and name the cause |
+| A revmux run is degraded | Run the round again; a degraded run is not a clean round, and it counts as no round of step 5 and as no round of the final review's loop. For a round of a shipped profile, see the next two rows first |
+| A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer |
+| A round of a shipped profile is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
+| A check of "The prompt tree" fails | Start no round. Ask the user and name the cause |
 | The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise run the launcher again |
 | revmux is not installed (exit 127) | Ask the user; the review steps cannot run without it |
 | Tests or linters fail after a fix | Find the cause and fix again, the same as a recurring finding |
@@ -541,7 +798,13 @@ loop | rounds | auto-fixed | council-decided | asked | rejected | commits.
 For the spec review, `rounds` counts the first round, the recheck and a
 round that a decision asked for; a degraded run is not counted. Say when
 the prompt tree came from the reviewed checkout, and name every project
-file that replaced the shipped profile or a shipped lens.
+file that replaced a shipped profile or a shipped lens. For the final
+review, count the abstractions rounds and the rounds of the loop
+separately, and name the base and how it was resolved. Without an index,
+say once: "No index in `docs/architecture.md`: abstractions were found by
+search." List under "Index drift" every mismatch between the index and the
+code that was already there at the base; these are not fixed. List every
+gating finding that the user chose to leave.
 Then list every question of the run, the superseded ones included:
 ID | question | decided by (council, user) | outcome | solution chosen |
 dissent. Name the decision files in `.opsx-flow/` that hold the reasons,

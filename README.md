@@ -1,8 +1,9 @@
 # olomix-cc-thingz
 
 A personal [Claude Code](https://docs.claude.com/en/docs/claude-code) plugin
-marketplace. It currently ships six plugins, **fsnotes**, **gh-lookup**,
-**dotfiles**, **html-popup**, **session-park**, and **opsx-flow**.
+marketplace. It currently ships seven plugins, **fsnotes**, **gh-lookup**,
+**dotfiles**, **html-popup**, **session-park**, **opsx-flow**, and
+**architecture-index**.
 
 ## fsnotes
 
@@ -309,7 +310,9 @@ The propose step asks for an architecture decision in `design.md`: proceed,
 refactor first, or simplify, with the repository paths that support it. A
 refactor inside the change's scope becomes the first tasks; one beyond the
 prompt is a question to you. A run that starts at the spec review adds a
-missing decision first.
+missing decision first. The propose step also asks `design.md` for the
+existing shared abstractions the change touches, each with one class: use
+it, extend it, narrow it, or go around it.
 
 Inside [agterm](https://github.com/umputun/agterm) a **council** decides
 instead. `skills/opsx-flow/scripts/council.sh` opens a session next to the
@@ -413,39 +416,55 @@ The council members only research:
 The review of the plan, before any code exists, runs a revmux profile that
 the plugin ships in `skills/opsx-flow/revmux/`:
 
-- `prompts/profiles/opsx-spec.md`: two reviewers with the same two lenses,
-  `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`; synthesis and verify
-  run on `claude/opus:high`. The reviewers are told to change nothing.
+- `prompts/profiles/opsx-spec.md`: two reviewers with the same three
+  lenses, `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`; synthesis
+  and verify run on `claude/opus:high`. The reviewers are told to change
+  nothing.
 - `lenses/opsx-spec-architect.md`: are the plan's statements about the
   existing code true, does the design fit that code, must a refactor come
-  first, is there a simpler design that reuses what exists.
+  first, is there a simpler design. It no longer asks about reuse: that is
+  the third lens.
 - `lenses/opsx-spec-coherence.md`: does every agreed item have a
   requirement, every requirement a scenario, every scenario a task and
   every user-visible change a documentation task; do the artifacts
   contradict each other.
+- `lenses/opsx-abstractions.md`: does the change use what the codebase
+  already has. It lists what the change needs, searches for an existing
+  abstraction for each need, and gives each finding one of four classes:
+  **use it** (the abstraction fits), **extend it** (it lacks something),
+  **narrow it** (the change removes the last use of a part, which goes with
+  its tests and docs), **go around it** (a direct use, reported only
+  without a reason that holds). It also reports code that the change
+  leaves without a caller; code that only tests call counts. It looks only
+  at what the change touches.
 
 The skill passes that folder to revmux with `--config-dir` and copies
-nothing into your project or your configuration. What to know:
+nothing into your project or your configuration. This holds for every
+round of a shipped profile: the spec review rounds, and the abstractions
+round of the final review (below). What to know:
 
-- For spec review rounds `--config-dir` takes the place of
-  `~/.config/revmux`, so your own prompts and `config` file there do not
-  apply to them. The task archive root is kept: the skill reads it from
-  your ordinary configuration and passes it as `--tasks-dir`. The final
-  review runs with your ordinary configuration.
+- For those rounds `--config-dir` takes the place of `~/.config/revmux`, so
+  your own prompts and `config` file there do not apply to them. The task
+  archive root is kept: the skill reads it from your ordinary
+  configuration and passes it as `--tasks-dir`. Only the review loop of the
+  final review runs with your ordinary configuration.
 - A project replaces a shipped file through its own `.revmux/`: a file of
   the same name under `.revmux/prompts/profiles/` or `.revmux/lenses/`
   wins, and the report names it. Every lens that such a profile names must
   resolve both with and without the shipped folder, because revmux checks
-  every profile it loads. A copy that keeps the shipped roster therefore
-  needs both shipped lens files in `.revmux/lenses/`; a profile that names
-  only revmux's own lenses needs none. The skill checks both
-  configurations before the first round and asks you when one fails.
+  every profile it loads. A copy of `opsx-spec` that keeps the shipped
+  roster therefore needs the three shipped lens files in
+  `.revmux/lenses/`; a profile that names only revmux's own lenses needs
+  none. The skill checks both configurations before the first round of
+  each shipped profile and asks you when one fails.
 - When the plugin is installed from the repository under review, the
-  folder is used without a question only if the branch did not change it.
-- Each round passes `--idle-timeout=7m` and `--hard-timeout=45m`. revmux
-  stops a reviewer after 2 minutes without output by default, and a Codex
-  reviewer whose stream died is silent for 5 minutes before it goes on. A
-  round that loses a reviewer to a stall runs again with
+  folder is used without a question only if the change did not edit it.
+  The skill compares it again before every round of a shipped profile,
+  because the apply step of the same run can edit a shipped lens.
+- Each such round passes `--idle-timeout=7m` and `--hard-timeout=45m`.
+  revmux stops a reviewer after 2 minutes without output by default, and a
+  Codex reviewer whose stream died is silent for 5 minutes before it goes
+  on. A round that loses a reviewer to a stall runs again with
   `--idle-timeout=10m`.
 - `openspec validate --strict` runs before the first round, before apply,
   and before every commit that edits an artifact.
@@ -459,25 +478,80 @@ review. So a plan gets at most three rounds, and apply never starts with
 such a finding open. Fixes reach every artifact they affect, through
 `openspec-update-change` when it is installed.
 
-`tests/opsx-spec-bench.sh` measures the shipped profile on a fixture: a
-small project with an OpenSpec change that holds a false statement about
-the code, a missing prerequisite refactor, and one correct but unusual
-choice as a control.
+### The final review
+
+The review of the implementation has two parts.
+
+First, one **abstractions round**: the shipped profile
+`opsx-impl-abstractions`, two reviewers with the lens `opsx-abstractions`
+only, in a revmux task of its own. It asks one question of the code: where
+does it build or call a second mechanism beside an existing abstraction,
+and what did the change leave without a caller.
+
+Then the **review loop**, by the loop mode of the revmux skill, with your
+ordinary revmux configuration and its stock profiles. Every round reviews
+the whole implementation, not the last fix. Only a critical or major
+finding that the triage does not reject starts another round. The loop
+ends at a round without such a finding, at a finding that comes back while
+the count did not fall, at five rounds, or when the fixes grow the change;
+in the last three cases the run asks you.
+
+"The whole implementation" is the diff from the parent of the change's
+first commit. A long-lived branch that you merged in after the proposal
+moves that base forward, so that the work of others is not reviewed; where
+git cannot tell, the run asks you which commit it is.
+
+After the loop ends, the abstractions round runs again only if a later fix
+changed a shared abstraction, or a use or a bypass of one. A major it
+finds goes back through the loop while a loop round is left; after that,
+you decide.
+
+How an abstraction finding is handled: the run fixes it alone only when
+the existing abstraction gives the same behavior at that place, or when
+the part became unused by this change, is private, and no test protects a
+supported contract. Every other case is a decision of the council or of
+you. After apply, a decision to extend an abstraction is made in place, as
+the fix of its finding, with the tasks, the design and the specs updated in
+the same commit.
+
+**The architecture index.** If the project has an index of its shared
+abstractions (a `docs/architecture.md` with a `## Index` section, see
+[architecture-index](#architecture-index)), each of these rounds gets the
+entries that the change touches, and the propose step asks for a task that
+updates the index when the change adds, extends, narrows or removes a
+shared abstraction. Without an index the lens works by search, and the
+report says so once. opsx-flow never creates the index. A mismatch between
+the index and the code that the change did not cause is listed in the
+report and not fixed.
+
+### The benchmarks
+
+`tests/opsx-bench.sh` measures the shipped profiles on two fixtures:
+
+- `spec`: a small project with an OpenSpec change that holds a false
+  statement about the code, a missing prerequisite refactor, and one
+  correct but unusual choice as a control. It runs the profile `opsx-spec`.
+- `abstractions`: a small project with shared helpers and an index, and an
+  implemented change that writes its own cache file beside the cache
+  helper, leaves a formatter without a caller, and reads one file directly
+  with a stated reason, as the control. It runs the profile
+  `opsx-impl-abstractions`.
 
 ```
-tests/opsx-spec-bench.sh setup /tmp/bench-repo   # only build the fixture repository
-tests/opsx-spec-bench.sh run                     # review it once and print the result
+tests/opsx-bench.sh setup spec /tmp/bench-repo   # only build the fixture repository
+tests/opsx-bench.sh run spec                     # review it once and print the result
+tests/opsx-bench.sh run abstractions
 ```
 
 `run` starts the two model reviewers, so it takes minutes and tokens and is
 not part of the test suite. `REVMUX_BIN` names another revmux binary for it
-and for the suite's resolution check. It prints the time and tokens of each stage,
-what each reviewer raised, the final findings, and the longest silence of
-each reviewer. Score it by hand with
-`tests/fixtures/opsx-spec-bench/key.md`: "raised" from the reviewers' list,
-the final severity from the final list. A run that prints `incomplete` lost
-a reviewer: do not score it, run it again. The last recorded result is in
-`tests/fixtures/opsx-spec-bench/RESULTS.md`.
+and for the suite's resolution check. It prints the time and tokens of each
+stage, what each reviewer raised, the final findings, and the longest
+silence of each reviewer. Score it by hand with the fixture's `key.md`
+(`tests/fixtures/opsx-spec-bench/`, `tests/fixtures/opsx-abstractions-bench/`):
+"raised" from the reviewers' list, the final severity from the final
+lists. A run that prints `incomplete` lost a reviewer: do not score it, run
+it again. The last recorded results are in each fixture's `RESULTS.md`.
 
 ### Requirements
 
@@ -494,6 +568,64 @@ user, as it does outside agterm.
 ```
 /plugin marketplace add olomix/cc-thingz
 /plugin install opsx-flow
+```
+
+## architecture-index
+
+Creates and checks `docs/architecture.md`: an index of the project's shared
+abstractions and patterns. "Create the architecture index", "is the
+architecture index up to date".
+
+The file is an index, not an architecture description. It covers the whole
+repository, and each entry is short enough to check against the code:
+
+```markdown
+## Index
+
+### Cache
+- Location: `internal/cache/`
+- Use for: all cached data; it records the hit and miss metrics.
+- Rule: Do not call Redis directly.
+```
+
+Only code that more than one part of the project uses, or must use, gets
+an entry. A header at the top of the file says how to use it before you
+add code, when to change it (in the same commit that adds, changes or
+removes a shared abstraction), and what belongs in it.
+
+- **The first run** searches the whole repository, shows you the proposed
+  entries, and writes the file after your yes. If nothing is shared, or you
+  say no, it writes nothing at all.
+- **An existing `docs/architecture.md`** keeps its content. The skill asks
+  before it adds a `## Index` section at the end.
+- **A later run** reports the differences between the index and the code:
+  a location that is gone, an entry without one, a rule the code no longer
+  follows, a shared abstraction with no entry. It changes the index after
+  your yes.
+- **Pointers.** Once the index exists, the skill adds a short pointer to
+  `CLAUDE.md` and `AGENTS.md`, where those files exist: it says when to
+  read the index and when to update it. It creates neither file. A
+  symbolic link is followed, the real file gets the pointer once, and the
+  link stays. A link out of the repository and a broken link are reported
+  and left alone. A file that already mentions the index in its own words
+  is shown to you first. In an OpenSpec project the skill also makes sure
+  that the active `context` of `openspec/config.yaml` tells a proposer to
+  read the index.
+- A second run adds nothing.
+
+`skills/architecture-index/scripts/architecture-index.sh` does the part
+that needs no model: `entries` lists the index, `check` exits 0 when every
+location exists, 1 on differences and 2 without an index, and `pointers`
+reports and writes the pointers. It is plain Bash 3.2.
+
+The plugin is useful by itself. With [opsx-flow](#opsx-flow), the reviews
+of a change read the index, and the change keeps it current.
+
+### Install
+
+```
+/plugin marketplace add olomix/cc-thingz
+/plugin install architecture-index
 ```
 
 ## Development
@@ -520,12 +652,21 @@ shellcheck tests/session-park_test.sh \
   plugins/session-park/skills/session-park/scripts/*.sh
 tests/session-park_test.sh
 
-shellcheck tests/opsx-flow_test.sh tests/opsx-spec-bench.sh \
+shellcheck tests/opsx-flow_test.sh tests/opsx-bench.sh \
   plugins/opsx-flow/skills/opsx-flow/scripts/*.sh \
   tests/fixtures/fake-agtermctl.sh tests/fixtures/fake-council-tool.sh \
   tests/fixtures/opsx-spec-bench/repo/bin/*.sh \
-  tests/fixtures/opsx-spec-bench/repo/tests/*.sh
+  tests/fixtures/opsx-spec-bench/repo/tests/*.sh \
+  tests/fixtures/opsx-abstractions-bench/repo/bin/*.sh \
+  tests/fixtures/opsx-abstractions-bench/repo/lib/*.sh \
+  tests/fixtures/opsx-abstractions-bench/repo/tests/*.sh \
+  tests/fixtures/opsx-abstractions-bench/impl/bin/*.sh \
+  tests/fixtures/opsx-abstractions-bench/impl/tests/*.sh
 tests/opsx-flow_test.sh
+
+shellcheck tests/architecture-index_test.sh \
+  plugins/architecture-index/skills/architecture-index/scripts/*.sh
+tests/architecture-index_test.sh
 ```
 
 Tests are pure bash with no external framework. The fsnotes tests build a
@@ -535,7 +676,8 @@ they never call the real binary or the network; the dotfiles tests build a
 throwaway bare repo and work-tree in a temp dir via `DOTFILES_GIT_DIR` /
 `DOTFILES_WORK_TREE` and never touch the real `~/.dotfiles` or `$HOME`; the
 session-park tests use fixture notes and a fake `CLAUDE_CONFIG_DIR`, so they
-never read real notes or transcripts; the opsx-flow tests replace
+never read real notes or transcripts; the architecture-index tests run the
+script on throwaway projects in a temp dir; the opsx-flow tests replace
 `agtermctl`, `codex`, `claude` and `mailbox-chat.py` via `AGTERMCTL`,
 `CODEX_BIN`, `CLAUDE_BIN` and `MAILBOX_CHAT`, so they never open a session
 or start an agent; the

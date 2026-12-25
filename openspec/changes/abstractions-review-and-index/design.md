@@ -521,7 +521,8 @@ plugins/architecture-index/skills/architecture-index/assets/pointer.md
 A self-contained skill. The script does what needs no model; the skill
 text does the rest.
 
-`architecture-index.sh`, each with an optional repository folder:
+`architecture-index.sh`, each with the optional repository folder as
+`-C DIR` before the command:
 
 | Command | Does | Exit |
 |---|---|---|

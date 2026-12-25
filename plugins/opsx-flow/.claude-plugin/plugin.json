@@ -1,7 +1,7 @@
 {
   "name": "opsx-flow",
   "description": "Drive one OpenSpec change from proposal to a reviewed implementation: propose, revmux spec review, apply, verify and revmux implementation review in loops, with a Claude + Codex council in agterm deciding the findings that have no obvious fix.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": {
     "name": "Oleg Lomaka"
   },
