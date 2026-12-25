@@ -1,9 +1,8 @@
 # olomix-cc-thingz
 
 A personal [Claude Code](https://docs.claude.com/en/docs/claude-code) plugin
-marketplace. It currently ships seven plugins, **fsnotes**, **gh-lookup**,
-**dotfiles**, **html-popup**, **session-park**, **opsx-flow**, and
-**architecture-index**.
+marketplace. It currently ships six plugins, **fsnotes**, **gh-lookup**,
+**dotfiles**, **html-popup**, **session-park**, and **opsx-flow**.
 
 ## fsnotes
 
@@ -315,7 +314,7 @@ existing shared abstractions the change touches, each with one class: use
 it, extend it, narrow it, or go around it.
 
 Inside [agterm](https://github.com/umputun/agterm) a **council** decides
-instead. `skills/opsx-flow/scripts/council.sh` opens a session next to the
+instead. `scripts/council.sh` of the plugin opens a session next to the
 current one, splits it, and starts Claude Code on the left and Codex on the
 right. Both read the same context file and `council-rules.md`, debate
 through agterm's pane mailboxes, and the Claude member writes one decision
@@ -401,7 +400,7 @@ The council members only research:
 - The Claude member runs no `kubectl`, `helm`, `aws` or `terraform`
   command by default: an option can turn a read into a write, a program
   run or a printed secret, and no deny list catches each one.
-  `skills/opsx-flow/council-allow.txt` holds example rules, how to write
+  `council-allow.txt` of the plugin holds example rules, how to write
   a narrow one, and deny rules for the known cases, which also guard the
   rules you add. Your own rules go into
   `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
@@ -418,7 +417,7 @@ The council members only research:
 ### The spec review
 
 The review of the plan, before any code exists, runs a revmux profile that
-the plugin ships in `skills/opsx-flow/revmux/`:
+the plugin ships in its `revmux/` folder:
 
 - `prompts/profiles/opsx-spec.md`: two reviewers with the same three
   lenses, `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`; synthesis
@@ -520,11 +519,12 @@ the same commit.
 
 **The architecture index.** If the project has an index of its shared
 abstractions (a `docs/architecture.md` with a `## Index` section, see
-[architecture-index](#architecture-index)), each of these rounds gets the
+[The architecture index](#the-architecture-index)), each of these rounds gets the
 entries that the change touches, and the propose step asks for a task that
 updates the index when the change adds, extends, narrows or removes a
 shared abstraction. Without an index the lens works by search, and the
-report says so once. opsx-flow never creates the index. A mismatch between
+report says so once. A run of the opsx-flow skill never creates the index;
+`/opsx-flow:architecture-index` does. A mismatch between
 the index and the code that the change did not cause is listed in the
 report and not fixed.
 
@@ -557,28 +557,12 @@ silence of each reviewer. Score it by hand with the fixture's `key.md`
 lists. A run that prints `incomplete` lost a reviewer: do not score it, run
 it again. The last recorded results are in each fixture's `RESULTS.md`.
 
-### Requirements
+### The architecture index
 
-The OpenSpec skills and the `openspec` CLI, the **revmux** plugin, `git`
-and `jq`.
-
-The council is optional. It needs agterm 0.40 or later, Codex, and the
-[two-agent-mailbox-chat](https://github.com/umputun/agterm/tree/master/cookbook/two-agent-mailbox-chat)
-recipe installed for both agents. Without any of them the skill asks the
-user, as it does outside agterm.
-
-### Install
-
-```
-/plugin marketplace add olomix/cc-thingz
-/plugin install opsx-flow
-```
-
-## architecture-index
-
-Creates and checks `docs/architecture.md`: an index of the project's shared
-abstractions and patterns. "Create the architecture index", "is the
-architecture index up to date".
+The second skill of the plugin, `/opsx-flow:architecture-index`, creates and
+checks `docs/architecture.md`: an index of the project's shared abstractions
+and patterns. "Create the architecture index", "is the architecture index
+up to date".
 
 The file is an index, not an architecture description. It covers the whole
 repository, and each entry is short enough to check against the code:
@@ -617,20 +601,36 @@ removes a shared abstraction), and what belongs in it.
   read the index.
 - A second run adds nothing.
 
-`skills/architecture-index/scripts/architecture-index.sh` does the part
-that needs no model: `entries` lists the index, `check` exits 0 when every
+`scripts/architecture-index.sh` of the plugin does the part that needs no
+model: `entries` lists the index, `check` exits 0 when every
 location exists, 1 on differences and 2 without an index, and `pointers`
 reports and writes the pointers. It is plain Bash 3.2.
 
-The plugin is useful by itself. With [opsx-flow](#opsx-flow), the reviews
-of a change read the index, and the change keeps it current.
+The reader of the index is the reviews above: they get the entries that a
+change touches, through the same script, and a change keeps the index
+current. Other agents can ignore the file, which is why the skill ships
+with opsx-flow and not by itself.
+
+### Requirements
+
+The OpenSpec skills and the `openspec` CLI, the **revmux** plugin, `git`
+and `jq`.
+
+The council is optional. It needs agterm 0.40 or later, Codex, and the
+[two-agent-mailbox-chat](https://github.com/umputun/agterm/tree/master/cookbook/two-agent-mailbox-chat)
+recipe installed for both agents. Without any of them the skill asks the
+user, as it does outside agterm.
 
 ### Install
 
 ```
 /plugin marketplace add olomix/cc-thingz
-/plugin install architecture-index
+/plugin install opsx-flow
 ```
+
+The index skill was a plugin of its own for a short time. If you installed
+it, remove it: `/plugin uninstall architecture-index@olomix-cc-thingz`. The
+skill now comes with opsx-flow.
 
 ## Development
 
@@ -656,8 +656,9 @@ shellcheck tests/session-park_test.sh \
   plugins/session-park/skills/session-park/scripts/*.sh
 tests/session-park_test.sh
 
-shellcheck tests/opsx-flow_test.sh tests/opsx-bench.sh \
-  plugins/opsx-flow/skills/opsx-flow/scripts/*.sh \
+shellcheck tests/opsx-flow_test.sh tests/architecture-index_test.sh \
+  tests/opsx-bench.sh \
+  plugins/opsx-flow/scripts/*.sh \
   tests/fixtures/fake-agtermctl.sh tests/fixtures/fake-council-tool.sh \
   tests/fixtures/opsx-spec-bench/repo/bin/*.sh \
   tests/fixtures/opsx-spec-bench/repo/tests/*.sh \
@@ -668,8 +669,6 @@ shellcheck tests/opsx-flow_test.sh tests/opsx-bench.sh \
   tests/fixtures/opsx-abstractions-bench/impl/tests/*.sh
 tests/opsx-flow_test.sh
 
-shellcheck tests/architecture-index_test.sh \
-  plugins/architecture-index/skills/architecture-index/scripts/*.sh
 tests/architecture-index_test.sh
 ```
 

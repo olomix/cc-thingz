@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Unit tests for the architecture-index plugin. Pure bash, no framework.
+# Unit tests for the architecture-index skill of the opsx-flow plugin. Pure
+# bash, no framework.
 # Run: tests/architecture-index_test.sh  (exits non-zero on first failure)
 #
 # Every project the script reads or writes is a throwaway folder in a temp
@@ -9,9 +10,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PLUGIN_DIR="$REPO_ROOT/plugins/architecture-index"
+PLUGIN_DIR="$REPO_ROOT/plugins/opsx-flow"
 SKILL_DIR="$PLUGIN_DIR/skills/architecture-index"
-AI="$SKILL_DIR/scripts/architecture-index.sh"
+AI="$PLUGIN_DIR/scripts/architecture-index.sh"
 MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 
 PASS_COUNT=0
@@ -110,12 +111,21 @@ CACHE_ENTRY='### Cache
 test_manifests() {
   local f="$PLUGIN_DIR/.claude-plugin/plugin.json"
   assert "plugin.json parses" jq empty "$f"
-  assert_eq "plugin.json names the plugin" "architecture-index" "$(jq -r .name "$f")"
-  assert "plugin.json has a version" test -n "$(jq -r '.version // empty' "$f")"
-  assert_eq "marketplace lists architecture-index once" "1" \
+  assert_eq "the skill ships in the opsx-flow plugin" "opsx-flow" "$(jq -r .name "$f")"
+  assert "the plugin's description names the index skill" \
+    contains 'architecture-index' "$(jq -r .description "$f")"
+  assert "the marketplace entry of opsx-flow names the index" \
+    contains 'docs/architecture.md' \
+    "$(jq -r '.plugins[] | select(.name == "opsx-flow") | .description' "$MARKETPLACE")"
+  assert_eq "the marketplace lists no architecture-index plugin" "0" \
     "$(jq '[.plugins[] | select(.name == "architecture-index")] | length' "$MARKETPLACE")"
-  assert_eq "marketplace source points at the plugin" "./plugins/architecture-index" \
-    "$(jq -r '.plugins[] | select(.name == "architecture-index") | .source' "$MARKETPLACE")"
+  assert "the folder of the retired plugin is gone" test ! -e "$REPO_ROOT/plugins/architecture-index"
+  assert "the plugin holds the opsx-flow skill" test -f "$PLUGIN_DIR/skills/opsx-flow/SKILL.md"
+  assert "the plugin holds the architecture-index skill" test -f "$SKILL_DIR/SKILL.md"
+  assert_eq "one copy of the script exists" "1" \
+    "$(find "$REPO_ROOT/plugins" -name 'architecture-index.sh' | wc -l | tr -d ' ')"
+  assert "the header and the pointer are beside the scripts folder" \
+    test -f "$PLUGIN_DIR/assets/header.md" -a -f "$PLUGIN_DIR/assets/pointer.md"
   # The repository is public: no home paths in what the plugin ships.
   assert "no home directory paths in the plugin" no_home_paths "$PLUGIN_DIR"
 }
@@ -127,8 +137,9 @@ test_skill() {
   assert_eq "skill name matches the directory" "architecture-index" \
     "$(frontmatter "$f" | awk -F': *' '/^name:/{print $2}')"
   assert "skill has a description" grep -q '^description:' <(frontmatter "$f")
-  assert "skill reaches the script through CLAUDE_SKILL_DIR" \
-    contains "\${CLAUDE_SKILL_DIR}/scripts/architecture-index.sh" "$text"
+  assert "skill reaches the script through CLAUDE_PLUGIN_ROOT" \
+    contains "\${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh" "$text"
+  assert "skill names no path through its own folder" lacks 'CLAUDE_SKILL_DIR' "$text"
   assert "the script is executable" test -x "$AI"
   for part in '### 1. No index' '### 2. A document without the section' \
     '### 3. An index exists' '### 4. Pointers, once the project has an index'; do
@@ -176,7 +187,7 @@ test_skill() {
   assert "the header says what belongs in it" \
     contains 'Only code that more than one part of the project uses, or must use' "$header"
   assert "the header ends before the index" lacks '## Index' "$header"
-  pointer="$(cat "$SKILL_DIR/assets/pointer.md")"
+  pointer="$(cat "$PLUGIN_DIR/assets/pointer.md")"
   assert "the pointer names the index" contains 'docs/architecture.md' "$pointer"
   assert "the pointer says when to read it" contains 'Read it before you add code' "$(flat <<<"$pointer")"
   assert "the pointer says when to update it" \
@@ -198,10 +209,12 @@ test_check() {
   assert_eq "a document without the section: check exits 2" "2" "$(status_of "$AI" -C "$P" check)"
   out="$("$AI" -C "$P" check 2>&1)" || true
   assert "a document without the section: check says so" contains 'has no "## Index" section' "$out"
+  assert_eq "a document without the section: entries exits 2" "2" "$(status_of "$AI" -C "$P" entries)"
 
   write_index "$CACHE_ENTRY"
   assert_eq "a current index: check exits 0" "0" "$(status_of "$AI" -C "$P" check)"
   assert_eq "a current index: one entry with its path" $'Cache\tlib/cache.sh' "$("$AI" -C "$P" entries)"
+  assert_eq "a current index: entries exits 0" "0" "$(status_of "$AI" -C "$P" entries)"
   assert "a current index: check says current" contains 'current:' "$("$AI" -C "$P" check)"
 
   write_index "$CACHE_ENTRY"'
@@ -223,6 +236,7 @@ test_check() {
   out="$("$AI" -C "$P" check)" || rc=$?
   assert_eq "an entry without a location: check exits 1" "1" "$rc"
   assert_eq "an entry without a location is named" 'no location: Bare' "$out"
+  assert_eq "entries prints such an entry with an empty path" $'Bare\t' "$("$AI" -C "$P" entries)"
 
   write_index '### Loose
 - Location: somewhere in lib
@@ -378,7 +392,7 @@ test_pointers() {
   rm "$P/CLAUDE.md" "$P/shared" "$P/README.md"
 
   # A pointer in a file with CRLF line endings is recognized.
-  { printf '# Claude\n\n'; cat "$SKILL_DIR/assets/pointer.md"; } | sed $'s/$/\r/' >"$P/CLAUDE.md"
+  { printf '# Claude\n\n'; cat "$PLUGIN_DIR/assets/pointer.md"; } | sed $'s/$/\r/' >"$P/CLAUDE.md"
   out="$("$AI" -C "$P" pointers)"
   assert "a pointer with CRLF line endings is the pointer" \
     contains 'CLAUDE.md: holds the pointer' "$out"

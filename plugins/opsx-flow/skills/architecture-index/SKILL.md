@@ -20,7 +20,7 @@ each one its name, where it is, and a rule of one or two sentences. People
 and agents read it before they add code for a common need. A reviewer and a
 script can check it against the code.
 
-`ai.sh` below is `${CLAUDE_SKILL_DIR}/scripts/architecture-index.sh`. It
+`ai.sh` below is `${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh`. It
 does what needs no judgment. Run it from the repository root, or with
 `-C <root>`.
 

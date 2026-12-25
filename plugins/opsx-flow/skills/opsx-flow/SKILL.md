@@ -97,18 +97,38 @@ section of `design.md` that holds the architecture decision, by its own
 name: revmux's verify stage reads the scope and not the context. Never
 write a round's `input/profile.md`: it replaces the project's own profile.
 
-**The architecture index.** A project has an index when
-`docs/architecture.md` has a `## Index` section. Then the scope of every
-spec review round and of every abstractions round also names that file and
-the headings of the entries whose `Location` paths contain, or are
-contained in, a path the change touches. For an abstractions round take
-the touched paths from `git diff --no-renames --name-only` of its range, so
-that the old path of a moved file counts. For a spec review round take them
-from the paths that the artifacts name: the diff of a plan lists only the
-artifacts. The scope of a spec review round also names the section
-"Abstractions this change touches" of `design.md`. Read the index
-yourself. Without an index, add nothing: never create the file, and never
-add the section to a document that has none.
+**The architecture index.** Find out whether the project has an index,
+and read it, with the script of the plugin:
+
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh" -C "<repository root>" entries
+```
+
+Do not read `docs/architecture.md` by hand in its place. The exit status
+decides:
+
+- **Status 0:** the project has an index. Each printed line is an entry's
+  name and, after a tab, one of its `Location` paths. A line with an empty
+  path is an entry with no usable location: it matches nothing. The scope
+  of every spec review round and of every abstractions round then names
+  `docs/architecture.md` and the entries whose paths contain, or are
+  contained in, a path the change touches. Name the file also when no
+  entry matches. For an abstractions round take the touched paths from
+  `git diff --no-renames --name-only` of its range, so that the old path
+  of a moved file counts. For a spec review round take them from the paths
+  that the artifacts name: the diff of a plan lists only the artifacts.
+- **Status 2:** the project has no index: the file is absent, or it is a
+  document with no `## Index` section. This is the ordinary case of most
+  projects and no trouble. Add nothing to the scope and go on; the Report
+  says once that there was no index.
+- **Any other status:** the script could not run, so you do not know
+  whether the project has an index. Name no entries, run the round by
+  search, and name the failure in the Report in place of "no index".
+
+The scope of a spec review round also names the section "Abstractions this
+change touches" of `design.md`, with or without an index. Never create
+`docs/architecture.md`, and never add an `## Index` section to a document
+that has none.
 
 ## "Changed" means a commit
 
@@ -131,12 +151,14 @@ were changes" test below is "did that step or loop commit".
    under "Abstractions this change touches", every existing shared
    abstraction the change touches, each with its location and one class,
    **use it**, **extend it**, **narrow it** or **go around it**, or say
-   that it touches none. Second, only when the project has an index (a
-   `docs/architecture.md` with a `## Index` section): when the change
-   adds, extends, narrows or removes a shared abstraction, give `tasks.md`
-   a task that updates the index, in the group that makes that change.
-   Create no index yourself, and add no section to a document that has
-   none. Write the brief. Do not commit yet.
+   that it touches none. Second, only when the project has an index, which
+   is when the `entries` command of "The architecture index" (see The
+   brief) exits 0: when the change adds, extends, narrows or removes a
+   shared abstraction, give `tasks.md` a task that updates the index, in
+   the group that makes that change. When the command exits 2, ask for no
+   such task. When it exits with another status, ask for none and name the
+   failure in the Report. Create no index yourself, and add no section to
+   a document that has none. Write the brief. Do not commit yet.
 2. **Branch and commit.** Choose the branch (see Branch), switch to it with
    the new artifacts still uncommitted, and commit them there. Every later
    fix then lands on top of this commit, so the history keeps the proposal
@@ -315,7 +337,7 @@ skill), so code and specs agree.
 ## The prompt tree
 
 The plugin ships two revmux profiles and their lenses in
-`${CLAUDE_SKILL_DIR}/revmux`: `opsx-spec` for the spec review (step 3) and
+`${CLAUDE_PLUGIN_ROOT}/revmux`: `opsx-spec` for the spec review (step 3) and
 `opsx-impl-abstractions` for the abstractions round of the final review
 (steps 10 and 12). A round that runs one of them is "a round of a shipped
 profile" below. Resolve that folder to an absolute path; it is `<tree>`
@@ -581,8 +603,8 @@ test that fails on the old code.
 Inside agterm the non-obvious findings of a triage go to a council, not to
 the user: a Claude Code and a Codex in a new agterm session beside this
 one. They debate through mailbox chat and choose a fix for each question.
-`council.sh` below is `${CLAUDE_SKILL_DIR}/scripts/council.sh`; it does the
-agterm work. `council-rules.md` beside this file holds the members' rules
+`council.sh` below is `${CLAUDE_PLUGIN_ROOT}/scripts/council.sh`; it does
+the agterm work. `${CLAUDE_PLUGIN_ROOT}/council-rules.md` holds the members' rules
 and the decision format.
 
 The council is optional. Before the first hand-over of a run, run
@@ -596,7 +618,7 @@ the chair can write in `.opsx-flow/` only, Codex in `.opsx-flow/` and in
 temp folders, they can search and read the web, and what they are not
 allowed is refused without a prompt. The chair runs no `kubectl`, `helm`,
 `aws` or `terraform` command unless the user allowed it in their own
-list; `council-allow.txt` beside this file ships only deny rules and
+list; `${CLAUDE_PLUGIN_ROOT}/council-allow.txt` ships only deny rules and
 examples.
 The allow rules in the user's own Claude Code settings still apply to the
 chair; `council.sh` denies the usual state changes (`git commit`,
@@ -811,7 +833,8 @@ file that replaced a shipped profile or a shipped lens. For the final
 review, count the abstractions rounds and the rounds of the loop
 separately, and name the base and how it was resolved. Without an index,
 say once: "No index in `docs/architecture.md`: abstractions were found by
-search." List under "Index drift" every mismatch between the index and the
+search." When the lookup of the index failed, name the failure and do not
+say that there was no index. List under "Index drift" every mismatch between the index and the
 code that was already there at the base; these are not fixed. List every
 gating finding that the user chose to leave.
 Then list every question of the run, the superseded ones included:

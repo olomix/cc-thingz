@@ -8,10 +8,13 @@
 #
 # DIR is the repository root; the default is the current folder.
 # check exits 0 when the index is current, 1 on differences, 2 when the
-# project has no index. Bash 3.2 compatible.
+# project has no index. entries prints "name<TAB>path" lines (an empty path:
+# no usable location) and exits 0 with an index and 2 without one; the
+# opsx-flow skill reads it too, to match entries with the paths of a change.
+# Bash 3.2 compatible.
 set -euo pipefail
 
-SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INDEX=docs/architecture.md
 POINTER_HEADING='## Shared abstractions'
 
@@ -165,7 +168,7 @@ pointers() {
       *)
         if [[ $write -eq 1 ]] &&
           { [[ $kind == none ]] || [[ $kind == mention && $named == *" $name "* ]]; }; then
-          { printf '\n'; cat "$SKILL_DIR/assets/pointer.md"; } >>"$real"
+          { printf '\n'; cat "$PLUGIN_DIR/assets/pointer.md"; } >>"$real"
           kind=pointer
           printf '%s: wrote the pointer into %s\n' "$name" "${real#"$REAL_ROOT"/}"
         else
@@ -211,6 +214,6 @@ case ${1:-} in
     shift
     pointers "$@"
     ;;
-  header) cat "$SKILL_DIR/assets/header.md" ;;
+  header) cat "$PLUGIN_DIR/assets/header.md" ;;
   *) die "usage: architecture-index.sh [-C DIR] entries|check|pointers [--write [FILE...]]|header" ;;
 esac

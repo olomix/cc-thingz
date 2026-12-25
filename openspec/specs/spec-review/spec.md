@@ -10,7 +10,7 @@ fixes reach the artifacts, and when the review loop ends.
 ## Requirements
 
 ### Requirement: The plugin ships a revmux profile for a plan
-The plugin SHALL ship, inside the skill directory, a revmux prompt tree with
+The plugin SHALL ship, in its own folder beside its scripts, a revmux prompt tree with
 a profile `opsx-spec` and the lenses that profile names. The profile SHALL
 name two reviewers on two different model vendors, give each of them
 exactly the three lenses `opsx-spec-architect`, `opsx-spec-coherence` and

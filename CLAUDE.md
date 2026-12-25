@@ -32,12 +32,14 @@ Where a plugin keeps its scripts depends on what else it ships:
   directory (`skills/<name>/scripts/`, `assets/`, ...). Refer to them from
   `SKILL.md` as `${CLAUDE_SKILL_DIR}/scripts/...`. Examples: `html-popup`,
   `session-park`.
-* **Skill with other components** — the plugin also ships an agent or a
-  hook. Keep the scripts at the plugin root (`plugins/<name>/scripts/`) and
-  refer to them everywhere — `SKILL.md`, `agents/*.md`, `hooks/hooks.json` —
-  as `${CLAUDE_PLUGIN_ROOT}/scripts/...`. The skill is not usable without
+* **Skill with other components** — the plugin also ships an agent, a
+  hook, or a second skill that uses the same scripts. Keep the scripts at
+  the plugin root (`plugins/<name>/scripts/`) and refer to them everywhere —
+  `SKILL.md`, `agents/*.md`, `hooks/hooks.json` — as
+  `${CLAUDE_PLUGIN_ROOT}/scripts/...`. The skill is not usable without
   those components, so it never needs to work outside the plugin. Examples:
-  `fsnotes`, `gh-lookup` (agents), `dotfiles` (hook).
+  `fsnotes`, `gh-lookup` (agents), `dotfiles` (hook), `opsx-flow` (two
+  skills).
 
 Use one variable per plugin. Never write a fallback such as
 `${CLAUDE_PLUGIN_ROOT:-...}` or a `${CLAUDE_SKILL_DIR}/../..` path. In

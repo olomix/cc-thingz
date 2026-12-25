@@ -13,7 +13,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TREE="$SCRIPT_DIR/../plugins/opsx-flow/skills/opsx-flow/revmux"
+TREE="$SCRIPT_DIR/../plugins/opsx-flow/revmux"
 REVMUX=${REVMUX_BIN:-revmux}
 FIXTURES="spec abstractions"
 
