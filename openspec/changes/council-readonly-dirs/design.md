@@ -95,6 +95,25 @@ as it does for `council-allow.txt`: the list is the user's.
 
 **D8. Version 0.3.0.** The change adds a user-visible configuration file.
 
+**D9. The spec states what the script enforces, and the settings pin
+sandbox auto-allow off.** The extra folders are working directories of the
+chair. Two documented Claude Code behaviours let the user's own settings
+give write access there: (a) an `Edit(*)`, `Write(*)` or `NotebookEdit(*)`
+allow rule and a relative `Edit(path)` rule hold in the working directories
+(a bare `Edit` holds everywhere, with or without the folders); (b) with
+`sandbox.enabled` and `autoAllowBashIfSandboxed: true` (the default before
+Claude Code 2.1.324) sandboxed Bash runs with no rule and can write to
+`permissions.additionalDirectories`. Path (b) is closed by the pin
+`"sandbox": {"autoAllowBashIfSandboxed": false}` in the generated settings,
+because command line settings outrank user and project settings; managed
+settings outrank the command line, so a managed `true` stays. Path (a)
+stays open and is documented, as the README already does for a bare `Edit`.
+Alternatives not taken: an `Edit` deny rule for each folder (a root that
+holds the repository would also deny `.opsx-flow/`); a fingerprint of each
+extra folder in `wait` (slow on a broad root, blind outside git
+repositories, and only after the fact); a `PreToolUse` hook (new machinery,
+outside this change). Decided by the council, question Q1.
+
 ## Risks / Trade-offs
 
 - [A `CLAUDE.md` or a nested skill below an extra folder could load when
@@ -113,3 +132,8 @@ as it does for `council-allow.txt`: the list is the user's.
   for] → the trust check still fails the start with the pane's text.
 - [A folder in the user file that is a symlink is stored as its target] →
   intended: the chair's commands work on either spelling inside the target.
+- [The documents do not say if a `sandbox` object in the `--settings` file
+  merges with the user's `sandbox` object or replaces it] → the real-run
+  checks of tasks 6.2 and 6.3, with a fall-back that removes the pin.
+- [`wait` watches the repository only, so a write in an extra folder is not
+  detected] → documented in the README.

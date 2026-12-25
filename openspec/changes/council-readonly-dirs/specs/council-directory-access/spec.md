@@ -96,13 +96,26 @@ list that a council started now would get from the user's folder file.
 - **WHEN** the folder file lists an existing folder and the user runs `council.sh settings`
 - **THEN** the printed settings list that folder under `permissions.additionalDirectories`
 
-### Requirement: Extra folders do not widen the chair's write access
-The chair's only write rule SHALL stay the `.opsx-flow/` folder of the
-repository, whatever extra folders it gets.
+### Requirement: Extra folders add no allow rule
+`council.sh` SHALL generate the same `permissions.allow` list with and
+without extra folders, and the only write rule that it generates
+itself SHALL stay the `.opsx-flow/` folder of the repository. Write
+access that the user's own Claude Code settings give is outside this
+requirement.
 
-#### Scenario: Write rule with extra folders
-- **WHEN** a council starts with extra folders
-- **THEN** the chair's settings hold exactly one `Edit` allow rule, and it names the repository's `.opsx-flow/` folder
+#### Scenario: Allow list with extra folders
+- **WHEN** a council starts with one extra folder from `--add-dir` and one from the user's folder file, and the user's `council-allow.txt` adds no rule
+- **THEN** `permissions.allow` in the chair's settings is equal to the list of a start for the same repository with no extra folder
+- **AND** it holds exactly one rule that starts with `Edit`, `Write` or `NotebookEdit`, and that rule names the repository's `.opsx-flow/` folder
+
+### Requirement: Sandbox auto-allow is off for the chair
+The chair's generated settings SHALL set
+`sandbox.autoAllowBashIfSandboxed` to `false` and SHALL set no other
+`sandbox` key.
+
+#### Scenario: The sandbox key
+- **WHEN** `council.sh` generates the chair's settings, for `start` or for `settings`
+- **THEN** the `sandbox` object of the settings is exactly `{"autoAllowBashIfSandboxed": false}`
 
 ### Requirement: A start that stops at a trust prompt fails
 `council.sh start` SHALL fail with exit status 1, show the text of the
