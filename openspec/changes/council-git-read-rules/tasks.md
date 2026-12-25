@@ -11,6 +11,8 @@
 
 - [x] 2.1 In `council-rules.md`, in the item about how the chair writes its commands, add the rule of the spec requirement "The chair runs one command in each call" with its reason, and make the existing sentence about `cd <folder> && git log` agree with it; verify with a test in `test_skill` that greps the rules file for the rule
 
+- [x] 2.2 In the Report section of `SKILL.md`, add the rule of the spec requirement "The report suggests only rule lines that work", and make the README sentence about the report agree; verify with a test in `test_skill` that greps the skill for the comparison
+
 ## 3. Integration checks
 
 - [x] 3.1 Run `shellcheck` on `council.sh` and `tests/opsx-flow_test.sh`, and run `tests/opsx-flow_test.sh` also as `PATH=/bin:$PATH tests/opsx-flow_test.sh` on macOS (Bash 3.2); verify that all end without an error

@@ -406,7 +406,8 @@ The council members only research:
   rules you add. Your own rules go into
   `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
   `!` in front for a deny rule. The report lists the commands the members
-  were refused, with the rule line that would allow each.
+  were refused, with the rule line that would allow each, or the deny rule
+  that no allow rule can override.
 - The Claude member's permission settings are written to
   `${XDG_CACHE_HOME:-~/.cache}/opsx-flow/`, where neither member can
   write. The file of a running council also holds its `--add-dir`

@@ -242,6 +242,8 @@ test_skill() {
     grep -qF 'It runs each command in a call of its own' "$SKILL_DIR/council-rules.md"
   assert "the rules say why commands are not joined" \
     grep -qF 'one refused part refuses the whole' "$SKILL_DIR/council-rules.md"
+  assert "the report checks a suggested rule line against the deny list" \
+    grep -qF "compare the command with \`permissions.deny\`" "$f"
   assert "council.sh is executable" test -x "$COUNCIL"
   # The repository is public: no home paths in what the plugin ships.
   assert "no home directory paths in the plugin" no_home_paths "$PLUGIN_DIR"

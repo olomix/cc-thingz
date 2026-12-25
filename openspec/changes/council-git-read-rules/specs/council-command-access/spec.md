@@ -42,3 +42,18 @@ The members' rules SHALL tell the chair to run each command in a call of its own
 #### Scenario: The rule is in the members' rules
 - **WHEN** the chair reads `council-rules.md`
 - **THEN** it finds that rule and its reason in the part about how the chair writes its commands
+
+### Requirement: The report suggests only rule lines that work
+The skill SHALL tell the driver to compare each refused command with the deny list of the generated settings before the report suggests a rule line for it, and to report "no rule can allow it" with the name of the deny rule when one matches.
+
+#### Scenario: A deny rule matches the refused command
+- **WHEN** the chair was refused `git branch --contains <sha>` and the driver writes the report
+- **THEN** the report names `Bash(git branch*)` and says that no rule can allow the command
+
+#### Scenario: Only the leading option is denied
+- **WHEN** the chair was refused `kubectl -n prod get pods` and the driver writes the report
+- **THEN** the driver compares `kubectl get pods -n prod` with the deny list, and the report gives the rule line for that form
+
+#### Scenario: No deny rule matches
+- **WHEN** the chair was refused `git ls-files` in an added folder and the driver writes the report
+- **THEN** the report gives a rule line for it
