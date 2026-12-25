@@ -468,7 +468,7 @@ test_spec_review_rules() {
 
   # The round.
   assert "the spec review runs the shipped profile" contains '--profile=opsx-spec' "$s3"
-  assert "the tree is reached through the skill directory" \
+  assert "the tree is reached through CLAUDE_PLUGIN_ROOT" \
     contains "\${CLAUDE_PLUGIN_ROOT}/revmux" "$tree"
   assert "the expert profile is gone" lacks '--profile=expert' "$skill"
   assert "nothing is copied out of the tree" contains 'Copy nothing from it' "$tree"
@@ -626,7 +626,7 @@ test_abstractions_rules() {
 
   # The index in a scope.
   assert "the driver reads the index with the script" \
-    contains "\${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh -C <repository root> entries" "$brief"
+    contains "\"\${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh\" -C \"<repository root>\" entries" "$brief"
   assert "the driver does not read the index by hand" \
     contains 'Do not read `docs/architecture.md` by hand in its place' "$brief"
   assert "the old instruction to read the index is gone" lacks 'Read the index yourself' "$brief"
@@ -641,14 +641,14 @@ test_abstractions_rules() {
     contains '**Status 2:** the project has no index: the file is absent, or it is a document with no `## Index` section' "$brief"
   assert "no index is no trouble" contains 'no trouble. Add nothing to the scope and go on' "$brief"
   assert "another status is a failed lookup, not a missing index" \
-    contains 'name the failure in the Report in place of "no index"' "$brief"
+    contains '**Any other status:** the script could not run, so you do not know whether the project has an index. Name no entries, run the round by search, and name the failure in the Report in place of "no index"' "$brief"
   assert "a moved file's old path counts" contains 'git diff --no-renames --name-only' "$brief"
   assert "a plan takes its paths from the artifacts" \
     contains 'For a spec review round take them from the paths that the artifacts name' "$brief"
   assert "the scope of a plan names the design's list" \
     contains 'also names the section "Abstractions this change touches" of `design.md`, with or without an index' "$brief"
   assert "the index is never created" \
-    contains 'Never create the file, and never add the section to a document that has none' "$brief"
+    contains 'Never create `docs/architecture.md`, and never add an `## Index` section to a document that has none' "$brief"
   assert "the brief keeps the base" contains '6. **The base**' "$brief"
   assert "the brief keeps the two records" \
     contains 'for each abstractions round, the commit it reviewed and the head after its triage' "$brief"

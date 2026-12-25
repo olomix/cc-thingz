@@ -523,7 +523,8 @@ abstractions (a `docs/architecture.md` with a `## Index` section, see
 entries that the change touches, and the propose step asks for a task that
 updates the index when the change adds, extends, narrows or removes a
 shared abstraction. Without an index the lens works by search, and the
-report says so once. opsx-flow never creates the index. A mismatch between
+report says so once. A run of the opsx-flow skill never creates the index;
+`/opsx-flow:architecture-index` does. A mismatch between
 the index and the code that the change did not cause is listed in the
 report and not fixed.
 

@@ -101,7 +101,7 @@ write a round's `input/profile.md`: it replaces the project's own profile.
 and read it, with the script of the plugin:
 
 ```
-${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh -C <repository root> entries
+"${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh" -C "<repository root>" entries
 ```
 
 Do not read `docs/architecture.md` by hand in its place. The exit status
@@ -126,8 +126,9 @@ decides:
   search, and name the failure in the Report in place of "no index".
 
 The scope of a spec review round also names the section "Abstractions this
-change touches" of `design.md`, with or without an index. Never create the
-file, and never add the section to a document that has none.
+change touches" of `design.md`, with or without an index. Never create
+`docs/architecture.md`, and never add an `## Index` section to a document
+that has none.
 
 ## "Changed" means a commit
 

@@ -8,7 +8,10 @@
 #
 # DIR is the repository root; the default is the current folder.
 # check exits 0 when the index is current, 1 on differences, 2 when the
-# project has no index. Bash 3.2 compatible.
+# project has no index. entries prints "name<TAB>path" lines (an empty path:
+# no usable location) and exits 0 with an index and 2 without one; the
+# opsx-flow skill reads it too, to match entries with the paths of a change.
+# Bash 3.2 compatible.
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
