@@ -17,8 +17,9 @@ checkouts a question will need.
 - `council.sh start --add-dir DIR` stays the driver's interface, but the
   folders reach the chair through `permissions.additionalDirectories` in its
   generated settings file. `council.sh` no longer passes `--add-dir` to
-  `claude`. In the same real runs the settings key gave the same search and
-  `git` access, loaded no skill from the folder and showed no prompt.
+  `claude`. In the same real runs the settings key gave the same search
+  access and the `git` subcommands that have an allow rule, loaded no skill
+  from the folder and showed no prompt.
 - A user file, `${XDG_CONFIG_HOME:-~/.config}/opsx-flow/council-dirs.txt`,
   lists folders that every council gets, for example `~/src`. The plugin
   ships no such file.

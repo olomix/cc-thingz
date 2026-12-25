@@ -13,6 +13,19 @@ in its `.claude/skills/`:
 | `permissions.additionalDirectories` in the `--settings` file | ran | no | none |
 | explicit `Bash(grep *)` rules, no extra folder | refused, `ls` too | - | - |
 
+Two more results from the same setup, with the folder given through the
+settings key:
+
+- In an added repository that Claude Code does not trust, only the `git`
+  subcommands with an allow rule ran (`git log`, `git status`); `git
+  ls-files` and `git rev-parse` were refused, while `git ls-files` ran in
+  the repository itself. The documentation says the same: after a `cd` into
+  another repository such forms can prompt, and the settings key does not
+  stop that prompt. The other forms need a rule in `council-allow.txt` or
+  trust of that folder.
+- `grep`, `find` and `ls` on a path spelled through a symbolic link to the
+  added folder ran, with only the link's target in the settings.
+
 The Claude Code documentation agrees: an additional directory grants file
 access and is not a configuration root, the flag form loads `.claude/skills`,
 `.claude/commands` and `.claude/agents`, and the answer to the flag's prompt
@@ -138,7 +151,8 @@ outside this change). Decided by the council, question Q1.
 - [A later Claude Code may change what the settings key loads or prompts
   for] → the trust check still fails the start with the pane's text.
 - [A folder in the user file that is a symlink is stored as its target] →
-  intended: the chair's commands work on either spelling inside the target.
+  intended: a run showed that the chair's searches work on the link's
+  spelling too (see Context); task 6.2 repeats the check with the new code.
 - [The documents do not say if a `sandbox` object in the `--settings` file
   merges with the user's `sandbox` object or replaces it] → the real-run
   check of task 6.2, with a fall-back that removes the pin.
