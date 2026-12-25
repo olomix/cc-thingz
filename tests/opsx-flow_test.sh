@@ -657,6 +657,8 @@ test_abstractions_rules() {
   assert "fixes that grow the change end the loop" \
     contains 'fixes that have grown the implementation well past its size at the first round' "$s10"
   assert "the stops ask the user" contains 'report what is open and ask the user' "$s10"
+  assert "the growth stop gives the two sizes" \
+    contains 'give the size at the first round and the size now' "$s10"
   assert "the batch rule is inside the cap" \
     contains 'In the fifth round there is no confirming round' "$s10"
   assert "a failed confirming round asks the user" \
@@ -712,6 +714,8 @@ test_abstractions_rules() {
   assert "after apply an extension is made in place" \
     contains 'is made in place, as the fix of the finding' "$triage"
   assert "the run never returns to apply for it" contains 'Never go back to step 6 for it' "$triage"
+  assert "an extension creates no index" \
+    contains 'create neither the file nor the section when it has none' "$triage"
   assert "the fix gates as its finding does" contains 'The fix gates as its finding does' "$triage"
   assert "the question says what reviews the fix" \
     contains 'the question says what will review the fix, by the first of these that holds' "$triage"

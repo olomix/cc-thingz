@@ -246,7 +246,8 @@ were changes" test below is "did that step or loop commit".
     the implementation well past its size at the first round. In the last
     three cases fix nothing more for that round's gating findings, report
     what is open and ask the user (see Asking the user), also where
-    "Recurring findings" would try a different fix. The batch rule for
+    "Recurring findings" would try a different fix. For fixes that grew
+    the change, give the size at the first round and the size now. The batch rule for
     executed text is inside the cap: when every gating finding of a round
     is in the skill text or a prompt file and the round is not the fifth,
     fix them in one batch and run one confirming round that reports
@@ -539,7 +540,8 @@ artifacts; in the final review it is an edit of the code.
   the matching tasks to `tasks.md`, already checked, before the tasks that
   use the extension; update the design's list of abstractions and the
   delta specs where behavior changes; update the index entry when the
-  project has an index. Never go back to step 6 for it. The fix gates as
+  project has an index, and create neither the file nor the section when
+  it has none. Never go back to step 6 for it. The fix gates as
   its finding does: a minor alone starts no round, and verification is the
   check of its fix.
 - When an "extend it" finding comes from an abstractions round after the
