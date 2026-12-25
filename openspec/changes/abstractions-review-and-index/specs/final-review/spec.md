@@ -23,20 +23,31 @@ the profiles the revmux skill chooses.
 - **THEN** the revmux commands of that round carry no `--config-dir` that names the shipped tree
 
 ### Requirement: Every round of the loop reviews the whole implementation
-Every round of the loop SHALL review the cumulative diff from the base of
-the implementation to the current commit, and SHALL repeat every exclusion
-the earlier rounds carried. The driver SHALL NOT narrow a later round to
-the fix commit.
+Every round of the loop SHALL review the diff from the base of the
+implementation to the current commit, and SHALL repeat every exclusion the
+earlier rounds carried. The base is the merge base of the branch and the
+long-lived branch it came from, or, for work on a long-lived branch, the
+parent of the change's first commit. The brief records it. It takes the
+place of loop mode's starting commit, which stays the undo point only.
 
 #### Scenario: The round after a fix
 - **WHEN** the driver opens the round that follows a fix commit
 - **THEN** the round's scope is the diff from the base of the implementation to the new commit
 - **AND** the scope repeats the exclusions of the brief
 
+#### Scenario: A run that starts at the final review
+- **WHEN** the run starts at the final review on a feature branch
+- **THEN** the first round reviews the diff from the merge base, not from the head commit at the start of the run
+
+#### Scenario: Work on a long-lived branch
+- **WHEN** the change was committed on a long-lived branch
+- **THEN** the base is the parent of the commit that added the change's artifacts
+
 ### Requirement: Only critical and major findings start another round
-After a round of the loop the driver SHALL start another round only when
-the round returned a critical or major finding and the driver fixed it. A
-round that returns no such finding SHALL end the loop. The driver SHALL fix
+A finding gates when it is critical or major, the triage does not reject
+it, and no exclusion of the round's scope covers it. After a round of the
+loop the driver SHALL start another round only when it fixed a gating
+finding of that round. A round with no gating finding SHALL end the loop. The driver SHALL fix
 the accepted minor findings of that round and SHALL start no round for
 them.
 
@@ -48,16 +59,21 @@ them.
 - **WHEN** a round returns only minor findings
 - **THEN** the driver fixes the accepted ones, commits, and starts no further round
 
+#### Scenario: The only major is rejected
+- **WHEN** a round returns one major finding and the triage rejects it, or the scope excludes it
+- **THEN** the round counts as a round with no gating finding, and the loop ends
+
 #### Scenario: A commit alone starts no round
 - **WHEN** the triage of a round commits fixes for minor findings only
 - **THEN** that commit does not start a round of the loop
 
 ### Requirement: The loop ends at a clean round, a repeated finding or five rounds
-The loop SHALL end at the first of these: a round with no critical or major
-finding; a round whose count of such findings in executable code is not
-lower than the round before and that repeats one of them; the fifth round.
-In the last two cases the driver SHALL report what is open and SHALL ask
-the user.
+The loop SHALL end at the first of these: a round with no gating finding; a
+round whose count of gating findings in executable code is not lower than
+the round before and that repeats one of them; the fifth round; fixes that
+have grown the implementation well past its size at the first round. In the
+last three cases the driver SHALL fix nothing more for that round's gating
+findings, SHALL report what is open and SHALL ask the user.
 
 #### Scenario: A finding that comes back
 - **WHEN** a round repeats a major finding of the round before, in the same place, and the count did not fall
@@ -67,15 +83,32 @@ the user.
 - **WHEN** the fifth round still returns a major finding
 - **THEN** the driver starts no sixth round, reports what is open and asks the user
 
+#### Scenario: The end comes before the fix
+- **WHEN** a round repeats a major finding and the count did not fall
+- **THEN** the driver does not try another fix for it, although a first return elsewhere gets one
+
+#### Scenario: Fixes that grow the change
+- **WHEN** the fixes of the loop have grown the implementation well past its size at the first round
+- **THEN** the driver starts no further round and asks the user, with the two sizes
+
 #### Scenario: Findings in executed text
-- **WHEN** every critical or major finding of a round is in the skill text or in a prompt file
+- **WHEN** every gating finding of a round is in the skill text or in a prompt file, and the round is not the fifth
 - **THEN** the driver fixes them in one batch and runs one confirming round that reports nothing below major, and the loop ends with that round
+
+#### Scenario: The confirming round returns a gating finding
+- **WHEN** that confirming round returns a gating finding
+- **THEN** the driver starts no further round, reports it and asks the user
+
+#### Scenario: Executed-text findings in the fifth round
+- **WHEN** the fifth round returns only gating findings in executed text
+- **THEN** the driver runs no confirming round and asks the user
 
 ### Requirement: The triage of the flow decides how a finding is fixed
 Inside the loop the driver SHALL sort every finding by the triage of the
 flow: a finding with one obvious fix is fixed, and a finding without one
 goes to the council or the user before the next round. A degraded round
-SHALL be run again and SHALL NOT count as a round of the loop.
+SHALL be run again and SHALL NOT count as a round of the loop; this takes
+the place of loop mode's own rule to stop at a degraded round.
 
 #### Scenario: A finding with several fixes
 - **WHEN** a round returns a major finding with two valid fixes

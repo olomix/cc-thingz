@@ -109,9 +109,20 @@ The lens text states, for each class, what a finding must hold:
 - **go around it**: reported only when the change gives no reason or a
   reason that does not hold against the code.
 
-It limits both searches to what the change touches, counts code that only
-tests call as code without a caller, and reads `docs/architecture.md` when
-the scope names it, as a hint and never as the authority.
+A finding about code without a caller is not one of the four classes and
+needs no existing abstraction. Its evidence is the definition, the call
+that the change removed, and the search that found no other caller; code
+that only tests call counts as code without a caller. The rule "leave out a
+finding that cites no existing abstraction" is for bypass findings only.
+
+For a plan, the lens also checks what the design records (D8): the section
+"Abstractions this change touches" against its own search. It reports an
+abstraction the list leaves out, a class the code does not support, a
+missing list, and a missing index task in a project with an index.
+
+It limits both searches to what the change touches, and reads
+`docs/architecture.md` when the scope names it, as a hint and never as the
+authority.
 
 ### D2. The spec profile gets the lens; the architect lens loses reuse
 
@@ -120,7 +131,7 @@ Both entries of `opsx-spec` name three lenses. In
 exists", item 4 becomes the simplest design without "by reuse of what is
 there", and one sentence names `opsx-abstractions` as the lens for reuse.
 A separate reviewer for the lens was the alternative: it costs a third
-model run in every spec round. The benchmark of task group 7 shows whether
+model run in every spec round. The benchmark of task group 6 shows whether
 two reviewers with three lenses still raise the planted items; a separate
 reviewer comes only if they do not.
 
@@ -148,22 +159,51 @@ context paths, and its own severity bar:
 Stock `comprehensive` with one more lens was rejected: a copy of a stock
 profile drifts from revmux at each release.
 
+The synthesis and verify prompts stay stock. revmux's verify prompt calls a
+path that no caller reaches immaterial, and its synthesis can move a defect
+in untouched code to the pre-existing list. So a no-caller finding can
+leave `findings`. The driver therefore reads the `immaterial` and
+`pre_existing` lists of an abstractions round too, and triages each
+no-caller entry there that this change caused (the lens puts the removed
+call into the finding, which is how the driver tells). A verify prompt of
+our own in the tree would also apply to `opsx-spec` and fork a stock file.
+
 ### D4. A section "The prompt tree"
 
 A new section of `SKILL.md`, between "Steps" and "Validation", holds what
 step 3 holds today under "The prompt tree", "The archive" and "Both
 configurations", generalized from "the profile `opsx-spec`" to "the
-profile the round runs". It is done once per run, before the first round
-that uses the tree, and its results (`<tree>`, `<root>`, the choice for a
-changed tree, the overrides to report) are kept for the run. Step 3 keeps
-the decision check and the validation, and names the section. A run that
-starts at step 10 does the section before the abstractions round.
+profile the round runs". Step 3 keeps the decision check and the
+validation, and names the section. A run that starts at step 10 does the
+section before the abstractions round.
+
+What is done once per run, and kept: the archive root `<root>`, and the
+user's answer about a changed tree while that answer still applies.
+
+What is done again before the first round of each shipped profile
+(`opsx-spec` at step 3, `opsx-impl-abstractions` at step 10):
+
+- the comparison of the tree with the merge base. Local plugins load in
+  place, so the apply step of the same run can change a shipped lens after
+  the spec review compared the tree. A tree that was unchanged and now
+  differs is a question to the user, as a changed tree is at step 3;
+- that `revmux config` with the tree lists that profile, that a plain
+  `revmux config` succeeds, and the preflight for that profile;
+- when the merge base's tree is in use: that it holds that profile. A merge
+  base without it cannot serve the round: the driver asks again, with the
+  branch's tree and stopping the run as the options.
+
+The temporary worktree of a chosen merge base lives until the last round
+of a shipped profile in the run, and is removed on every exit of the run.
+Today's text removes it when the spec review ends; that sentence and its
+suite check change.
 
 The flags of such a round are also stated once there: `--config-dir
 <tree>`, `--tasks-dir <root>` with the `preflight.sh` exception,
 `--idle-timeout=7m` and `--hard-timeout=45m`, and `--idle-timeout=10m` for
-the rerun after a stall. The two "Keep going" rows for a degraded spec
-review round become rows for "a round of a shipped profile".
+the rerun after a stall. The "Keep going" rows for a degraded spec review
+round (the model error check, the rerun after a stall) become rows for "a
+round of a shipped profile".
 
 ### D5. Steps 10 to 12
 
@@ -174,11 +214,41 @@ review round become rows for "a round of a shipped profile".
       findings are triaged with the rules of D7 and the fixes are
       committed. The brief records the commit the round reviewed.
     - *The loop.* The revmux skill's loop mode over the whole
-      implementation, in the task of the change, with the user's ordinary
-      configuration. Its rules decide the scope of each round (cumulative),
-      which findings start a round (critical and major), the profile of a
-      later round, the batch rule for findings in executed text, and the
-      end (clean round, repeated finding, five rounds).
+      implementation, in the revmux task `<change>`, with the user's
+      ordinary configuration. Its rules decide the scope of each round
+      (cumulative), which findings start a round (critical and major), the
+      profile of a later round, the batch rule for findings in executed
+      text, and the end (clean round, repeated finding, five rounds, fixes
+      that grow the change).
+
+    The driver names both task ids itself in every revmux command. The
+    revmux skill otherwise matches a task by its branch, and both tasks are
+    on one branch: the task file of `<change>-abstractions` therefore gets
+    no `branch` line.
+
+    **The base.** "The whole implementation" is the diff from the base of
+    the implementation: the merge base of the branch and the long-lived
+    branch it came from, or, for work on a long-lived branch, the parent of
+    the change's first commit
+    (`git log --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`,
+    then its parent). Step 2 records it in the brief; a run that starts
+    later reads it there or derives it by that rule. It takes the place of
+    loop mode's "starting commit" for the scope. The start commit of the
+    run stays what it is today: the undo point.
+
+    **What gates.** A finding gates when it is critical or major, the
+    triage does not reject it, and no exclusion of the scope covers it.
+    A round whose only majors are rejected or excluded is a clean round.
+
+    **The end comes first.** The end conditions are tested before any fix
+    for that round's gating findings: a repeated gating finding with a
+    count that did not fall, the fifth round, and fixes that grew the
+    change end the loop with a question to the user, also where "Recurring
+    findings" would try a different fix. The batch rule for executed text
+    is inside the cap: its confirming round is one of the five; in the
+    fifth round there is none; a confirming round that returns a gating
+    finding ends the loop with a question. A degraded round is run again
+    and not counted, in place of loop mode's rule to stop on it.
 11. **Triage** inside both parts follows the Triage section: an obvious
     finding is fixed, another gets a decision before the next round. This
     replaces loop mode's own "no questions until it stops": a council is
@@ -209,23 +279,39 @@ Alternatives:
 
 ### D6. What a round reads from the index
 
-When `docs/architecture.md` exists, the driver puts into the scope of a
-spec review round and of an abstractions round: the path of the file, and
-the headings of the entries whose `Location` paths contain, or are
-contained in, a path the change touches (`git diff --name-only` of the
-round's range, or the paths the artifacts name for a plan). The driver
-reads the index itself; opsx-flow does not call the other plugin.
+A project has an index when `docs/architecture.md` has a `## Index`
+section. That is the rule of the other plugin (D9), and both plugins use
+it: a hand-written architecture document without the section is "no
+index" for opsx-flow, which then asks for no index task and edits nothing.
 
-When the file does not exist, nothing is added, nothing is created, and
-the Report says once: "No `docs/architecture.md`: abstractions were found
-by search."
+With an index, the driver puts into the scope of a spec review round and
+of an abstractions round: the path of the file, and the headings of the
+entries whose `Location` paths contain, or are contained in, a path the
+change touches. The touched paths come from
+`git diff --no-renames --name-only` of the round's range, which lists both
+sides of a moved file, or from the paths the artifacts name for a plan.
+The scope of a spec review round also names the section "Abstractions this
+change touches" of `design.md`, because the verify stage reads the scope.
+The driver reads the index itself; opsx-flow does not call the other
+plugin.
 
-A finding that an entry disagrees with code the change does not touch goes
-into the Report under "Index drift", and nowhere else.
+Without an index nothing is added, nothing is created, and the Report says
+once: "No index in `docs/architecture.md`: abstractions were found by
+search."
+
+Drift is judged by cause. A mismatch between an entry and the code that
+was already there at the base of the implementation goes into the Report
+under "Index drift" and nowhere else, also when the change touches that
+entry's code. A mismatch that the change caused is triaged, and the index
+is updated in the change.
 
 ### D7. Triage of abstraction findings
 
-A paragraph "Abstraction findings" in the Triage section:
+A paragraph "Abstraction findings" in the Triage section. Its conditions
+are necessary, not sufficient: "Blockers of a recheck" still decides a
+major or critical finding of the spec review's recheck and last round. In
+the spec review a "fix" is a revision of the artifacts; in the final review
+it is an edit of the code.
 
 - "use it" is obvious only with equivalent behavior at that place
   (failures, defaults, side effects) and no change to the abstraction;
@@ -284,30 +370,45 @@ text does the rest.
 | Command | Does | Exit |
 |---|---|---|
 | `entries` | prints each entry's name and its `Location` paths | 0; 2 without an index |
-| `check` | prints each entry with no `Location` line and each path that does not exist | 0 current; 1 differences; 2 no file or no `## Index` section |
-| `pointers` | prints, for `CLAUDE.md` and `AGENTS.md`: absent, or the real file it resolves to and whether that file names `docs/architecture.md`; a link out of the repository and a broken link are named; then the state of `openspec/config.yaml`: absent, names the index, or does not | 0 |
-| `pointers --write` | appends `assets/pointer.md` to each real file inside the repository that exists and does not name the index, once per real file; touches no link, creates no file | 0 |
+| `check` | prints each entry with no `Location` line, each `Location` line with no path, and each path that does not exist | 0 current; 1 differences; 2 no file or no `## Index` section |
+| `pointers` | prints, for `CLAUDE.md` and `AGENTS.md`: absent, or the real file it resolves to with one of three states: holds the pointer, names the path only (with the lines), names nothing; a link out of the repository and a broken link are named; then for `openspec/config.yaml`: absent, or present with the lines that mention the path | 0 |
+| `pointers --write [FILE...]` | appends `assets/pointer.md` to each real file inside the repository that exists and names nothing, once per real file; to a file that names the path only, when it is given as an argument; touches no link, creates no file | 0; 2 when the project has no index |
 | `header` | prints `assets/header.md` | 0 |
 
-"Names the index" is a fixed-string search for `docs/architecture.md`.
-That is what makes a second run add nothing, also when a person wrote the
-pointer by hand in other words.
+"Holds the pointer" is the heading line `## Shared abstractions` of
+`assets/pointer.md`. That is what makes a second run add nothing. "Names
+the path only" is a mention of `docs/architecture.md` without that heading:
+a project with a hand-written document often has such a line, and it does
+not say when to read or update the index. The skill shows those lines and
+asks; after a yes it names the file to `--write`.
+
+The script cannot read YAML, so for `openspec/config.yaml` it only lists
+the lines that mention the path. The skill decides: the pointer counts only
+in the active `context` value, not in a comment or under another key. It
+adds the line when it is missing, keeps every other setting, and then
+checks the result where a proposer would get it: the `context` that
+`openspec instructions proposal --change <any> --json` returns, or, with no
+change to ask about, a second read of the file.
 
 The skill text:
 
 - **No index** (`check` exits 2 and no file): search the whole repository
   for shared abstractions and patterns, propose the entries, and after the
   user's yes write `docs/architecture.md` from `header` plus `## Index`.
+  With nothing shared, or after a no: say so and stop. No file, no pointer
+  and no context line is written.
 - **A file without `## Index`**: ask before any edit; after a yes append
   `## Index`, with the rules of the index in one short paragraph under the
-  heading, and the entries. No earlier line changes.
+  heading, and the entries. No earlier line changes. After a no: stop, as
+  above.
 - **An index exists**: run `check`; then judge what the script cannot:
   whether each rule still holds, and whether the repository has a shared
   abstraction with no entry. Report all of it; edit after a yes.
-- **Pointers**: `pointers`, then `pointers --write`, and report links and
-  absent files. For an OpenSpec project whose `config.yaml` does not name
-  the index, add one line to its `context` (through the `openspec` skill
-  when it is installed), then run `openspec validate --all`.
+- **Pointers**, only once the project has an index: `pointers`, then
+  `pointers --write`, and report links and absent files. For an OpenSpec
+  project whose active `context` does not name the index, add one line to
+  it (through the `openspec` skill when it is installed) and check the
+  result as described above.
 
 Alternatives:
 
@@ -331,14 +432,24 @@ tests/fixtures/opsx-abstractions-bench/key.md
 tests/fixtures/opsx-abstractions-bench/RESULTS.md
 ```
 
-A fixture folder with `impl/` gets a third commit; `run abstractions`
-reviews that commit's diff with `--profile=opsx-impl-abstractions`. The
+`setup` puts everything of `repo/` except `openspec/changes/` into the
+first commit (today it names `README.md bin tests openspec/config.yaml`,
+which would leave `docs/` out), the change into the second, and the files
+of `impl/`, when the fixture has that folder, into a third. `run
+abstractions` reviews the third commit's diff with
+`--profile=opsx-impl-abstractions`. The
 implementation holds a duplicate of the cache mechanism (a second cache
 file written directly, with no counters), a helper the change left without
 a caller, and a justified bypass as the control (a direct read that the
 design explains and the code supports).
 
-Task group 7 runs both fixtures once: `abstractions` gives the time the
+The helper without a caller is the case of D3: the verify stage can call
+it immaterial. The key therefore scores it in two steps: raised by a
+reviewer, and present in `findings`, `immaterial` or `pre_existing` of the
+final report, which is where the driver looks. `report` already prints
+those lists.
+
+Task group 6 runs both fixtures once: `abstractions` gives the time the
 extra round adds, and `spec` shows what the third lens costs the spec
 round against the recorded 171 seconds, and whether both planted items are
 still raised.
@@ -346,7 +457,7 @@ still raised.
 ## Risks / Trade-offs
 
 - [A third lens makes each reviewer of the spec round slower or less
-  thorough] → measured in task group 7 against the recorded baseline; D2
+  thorough] → measured in task group 6 against the recorded baseline; D2
   names the fallback.
 - [A reviewer reports a "use it" for an abstraction that only looks
   alike] → the lens requires the location as evidence, the verify stage
@@ -367,5 +478,6 @@ still raised.
 
 Both plugins load in place. A run of an older change that resumes at
 step 10 prepares the prompt tree first and then follows the new steps.
-`tests/opsx-spec-bench.sh` is renamed; the README is its only reference.
+`tests/opsx-spec-bench.sh` is renamed; the README and
+`tests/fixtures/opsx-spec-bench/RESULTS.md` name it and are updated.
 Rollback is a revert of the commits.

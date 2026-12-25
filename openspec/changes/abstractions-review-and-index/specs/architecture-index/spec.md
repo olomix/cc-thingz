@@ -49,7 +49,7 @@ index to the files of the current work.
 
 #### Scenario: Nothing shared
 - **WHEN** the search finds no shared abstraction
-- **THEN** the skill says so and writes no file
+- **THEN** the skill says so, writes no file, and adds no pointer and no context line
 
 ### Requirement: An existing architecture document keeps its content
 When `docs/architecture.md` exists without a `## Index` section, the skill
@@ -63,13 +63,15 @@ the index in a short paragraph under that heading.
 
 #### Scenario: The user declines
 - **WHEN** the user answers no
-- **THEN** the skill writes nothing
+- **THEN** the skill writes nothing: no section, no pointer and no context line
 
 ### Requirement: Pointers go to the instruction files that exist
-The skill SHALL add a short pointer to `CLAUDE.md` and to `AGENTS.md` in
-the repository root when the file exists and does not name
-`docs/architecture.md`. The pointer SHALL say when to read the index and
-when to update it. The skill SHALL NOT create either file.
+Once the project has an index, the skill SHALL add the shipped pointer to
+`CLAUDE.md` and to `AGENTS.md` in the repository root when the file exists
+and does not hold it. The pointer SHALL say when to read the index and when
+to update it. A file that names `docs/architecture.md` in other words SHALL
+be shown to the user, who decides. The skill SHALL create neither file, and
+SHALL add no pointer while the project has no index.
 
 #### Scenario: Both files exist
 - **WHEN** `CLAUDE.md` and `AGENTS.md` exist and neither names the index
@@ -80,8 +82,16 @@ when to update it. The skill SHALL NOT create either file.
 - **THEN** the skill creates none and says so
 
 #### Scenario: A second run
-- **WHEN** the skill runs again and the files already name `docs/architecture.md`
+- **WHEN** the skill runs again and the files already hold the shipped pointer
 - **THEN** no file changes
+
+#### Scenario: A hand-written mention
+- **WHEN** `CLAUDE.md` names `docs/architecture.md` in a sentence of its own and does not hold the shipped pointer
+- **THEN** the skill shows that line, asks whether to add the pointer, and writes only after a yes
+
+#### Scenario: No index yet
+- **WHEN** the project has no index, because none was written
+- **THEN** the pointer command writes nothing and says why
 
 ### Requirement: A symbolic link gets its pointer once, in its target
 When `CLAUDE.md` or `AGENTS.md` is a symbolic link, the skill SHALL write
@@ -103,14 +113,23 @@ alone.
 - **THEN** the skill writes nothing for it and reports it
 
 ### Requirement: An OpenSpec project gets one context line
-When the project has `openspec/config.yaml`, the skill SHALL add one line
-to its `context` that tells a proposer to read `docs/architecture.md`,
-unless the file already names it. In a project without OpenSpec the skill
-SHALL skip this step without an error.
+When the project has `openspec/config.yaml` and an index, the skill SHALL
+make sure that the active `context` value of that file tells a proposer to
+read `docs/architecture.md`, adding one line when it does not. A mention in
+a comment or in another key does not count. In a project without OpenSpec
+the skill SHALL skip this step without an error.
 
 #### Scenario: A project with OpenSpec
-- **WHEN** `openspec/config.yaml` exists and does not name the index
-- **THEN** its `context` gets one line that names `docs/architecture.md`, and the file still passes `openspec validate`
+- **WHEN** `openspec/config.yaml` exists and its `context` does not name the index
+- **THEN** its `context` gets one line that names `docs/architecture.md`, the other settings are unchanged, and `openspec instructions proposal` for a change shows that line
+
+#### Scenario: Only a comment names the index
+- **WHEN** `openspec/config.yaml` names `docs/architecture.md` in a commented example and has no active `context`
+- **THEN** the skill adds an active `context` with the line
+
+#### Scenario: A second run on an OpenSpec project
+- **WHEN** the active `context` already names the index
+- **THEN** the file does not change
 
 #### Scenario: No OpenSpec
 - **WHEN** the project has no `openspec/` folder
@@ -118,8 +137,9 @@ SHALL skip this step without an error.
 
 ### Requirement: A later run reports the differences between index and code
 On a project that has an index the skill SHALL check every entry: a
-`Location` path that does not exist, an entry without a `Location` line,
-and an entry whose rule the code no longer follows. It SHALL also name
+`Location` path that does not exist, an entry with no `Location` line or
+with one that holds no path, and an entry whose rule the code no longer
+follows. It SHALL also name
 shared abstractions that have no entry. It SHALL report these and SHALL
 change the index only after the user confirms.
 
@@ -128,8 +148,12 @@ change the index only after the user confirms.
 - **THEN** the report names the entry and the path
 
 #### Scenario: An index that agrees with the code
-- **WHEN** every entry's path exists and no shared abstraction is missing
+- **WHEN** every entry's path exists, every rule still holds and no shared abstraction is missing
 - **THEN** the skill reports that the index is current and changes nothing
+
+#### Scenario: A rule the code no longer follows
+- **WHEN** an entry says not to call a library directly and a module outside the abstraction calls it
+- **THEN** the report names the entry and the place
 
 #### Scenario: A new abstraction without an entry
 - **WHEN** the repository has a shared abstraction that the index does not list
@@ -138,8 +162,9 @@ change the index only after the user confirms.
 ### Requirement: The mechanical checks run without a model
 The plugin SHALL ship a script that, with no model, lists the entries of an
 index with their paths, reports each path that does not exist and each
-entry without a location, and reports for each instruction file whether it
-exists, where it resolves to and whether it names the index. The script
+entry without a path, and reports for each instruction file whether it
+exists, where it resolves to, whether it holds the shipped pointer and
+whether it names the index in other words. The script
 SHALL exit with a status that tells a current index from one with
 differences and from a missing one.
 
@@ -147,10 +172,14 @@ differences and from a missing one.
 - **WHEN** the script checks an index with an entry whose path does not exist
 - **THEN** it prints the entry and the path and exits with the status for differences
 
+#### Scenario: A location line without a path
+- **WHEN** an entry has a `Location` line that holds no code span
+- **THEN** the script reports the entry and exits with the status for differences
+
 #### Scenario: No index
 - **WHEN** the script checks a project with no `docs/architecture.md`, or with one that has no `## Index` section
 - **THEN** it says so and exits with the status for a missing index
 
 #### Scenario: The pointer state
 - **WHEN** the script reports the instruction files of a project where `AGENTS.md` links to `CLAUDE.md`
-- **THEN** it names one real file for both names and says whether that file names the index
+- **THEN** it names one real file for both names and says whether that file holds the shipped pointer

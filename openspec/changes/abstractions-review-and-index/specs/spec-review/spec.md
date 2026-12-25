@@ -89,3 +89,91 @@ SHALL keep revmux's own idle timeout.
 #### Scenario: The abstractions round of the final review
 - **WHEN** the driver starts the abstractions round of the final review
 - **THEN** the launch command carries `--idle-timeout=7m` beside `--hard-timeout=45m`
+
+### Requirement: Both revmux configurations are checked before the first round
+Before the first round of each shipped profile in a run, `opsx-spec` and
+`opsx-impl-abstractions`, the driver SHALL confirm that `revmux config`
+succeeds with the shipped tree and lists that profile, and that
+`revmux config` succeeds without the shipped tree. If
+either fails, the driver SHALL NOT start the round and SHALL ask the user,
+naming the cause. If the project layer the round runs with supplies the
+profile or a shipped lens's name, the driver SHALL name that file in the
+report.
+
+#### Scenario: The profile does not resolve
+- **WHEN** `revmux config` with the shipped tree fails or does not list the profile the round runs
+- **THEN** the driver starts no review round
+- **AND** the driver asks the user and names the cause
+
+#### Scenario: A project override breaks the ordinary configuration
+- **WHEN** the project's `.revmux/` holds a copy of the profile `opsx-spec` without the lenses it names, so that `revmux config` without the shipped tree fails
+- **THEN** the driver starts no review round and asks the user, naming the profile and the missing lenses
+
+#### Scenario: The project overrides a shipped file
+- **WHEN** the project's `.revmux/` holds a profile `opsx-spec` or a lens with a shipped lens's name, the branch does not change `.revmux/`, and both configurations resolve
+- **THEN** the round runs with the project's file
+- **AND** the final report names the overridden file
+
+#### Scenario: The branch adds an override
+- **WHEN** the branch under review adds or changes such a file under `.revmux/`, so that the round runs from the merge base's project layer
+- **THEN** the report says that the branch's file was not used
+
+#### Scenario: The second profile of a run
+- **WHEN** a run that reviewed the plan with `opsx-spec` reaches the abstractions round of the final review
+- **THEN** the driver checks that the shipped tree lists `opsx-impl-abstractions` and runs the preflight for it before that round
+
+### Requirement: A shipped tree inside the reviewed checkout is trusted only when unchanged
+When the shipped tree lies inside the repository under review, the driver
+SHALL compare the tree with the merge base of the branch before the first
+round of each shipped profile. An unchanged tree SHALL be used without a
+question and named in the report. A changed tree SHALL become a question to
+the user: review with the branch's tree, stop the run, or, when the merge
+base holds the profile the round runs, review with the merge base's tree.
+
+#### Scenario: The plugin is installed from the reviewed repository and the tree is unchanged
+- **WHEN** the shipped tree is inside the repository and does not differ from the merge base
+- **THEN** the driver runs the round with it and asks nothing
+- **AND** the report says that the tree came from the reviewed checkout
+
+#### Scenario: The branch changes the shipped tree
+- **WHEN** the shipped tree is inside the repository and differs from the merge base
+- **THEN** the driver asks the user once which tree to review with, before the first round
+
+#### Scenario: The branch adds the shipped tree
+- **WHEN** the shipped tree differs from the merge base and the merge base does not hold the profile the round runs at that path
+- **THEN** the question offers the branch's tree and stopping the run, and does not offer the merge base's tree
+
+#### Scenario: The plugin is installed elsewhere
+- **WHEN** the shipped tree is outside the repository under review
+- **THEN** the driver makes no such comparison
+
+#### Scenario: The answer holds for the run
+- **WHEN** the user chose the branch's tree before the spec review and the tree is still changed before the abstractions round
+- **THEN** the driver uses the branch's tree again and does not ask a second time
+
+#### Scenario: The run itself changed the tree
+- **WHEN** the tree was equal to the merge base at the spec review, and the apply step of the same run changed a shipped lens
+- **THEN** the driver asks the user before the abstractions round of the final review
+
+#### Scenario: The merge base's tree was chosen and lacks the later profile
+- **WHEN** the user chose the merge base's tree for the spec review and that tree has no profile `opsx-impl-abstractions`
+- **THEN** the driver asks again before the abstractions round, with the branch's tree and stopping the run as the options
+
+#### Scenario: The worktree of the merge base
+- **WHEN** the merge base's tree is in use
+- **THEN** its temporary worktree stays until the last round of a shipped profile in the run, and is removed on every exit
+
+### Requirement: A reviewer whose model is gone is the user's question
+Before it runs a degraded round of a shipped profile again, in the spec
+review or in the final review, the driver SHALL look
+for a model error in the degrade reason and, for a Claude reviewer, in that
+reviewer's raw log of the round. When it finds one, it SHALL ask the user at
+once, and SHALL run the round again only after the answer.
+
+#### Scenario: A retired model of the Codex reviewer
+- **WHEN** the Codex reviewer degrades and its reason says that the model the profile names does not exist or is not available
+- **THEN** the driver asks the user before any rerun and names the model and the profile file
+
+#### Scenario: A retired model of the Claude reviewer
+- **WHEN** the Claude reviewer degrades with a reason that names no model, and its raw log in the round's `agents/` folder holds a message that the selected model does not exist or is not available
+- **THEN** the driver asks the user before any rerun and names the model and the profile file
