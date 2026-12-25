@@ -84,7 +84,9 @@ skills/opsx-flow/revmux/lenses/opsx-spec-coherence.md
 Step 3 passes `--config-dir "${CLAUDE_SKILL_DIR}/revmux"`, resolved to an
 absolute path, on every revmux command of a spec review round: the revmux
 skill's `preflight.sh` and `task-state.sh`, `revmux config`, `revmux new`,
-the launch and `revmux web`. The tree holds no `config` file.
+the launch and `revmux web`. The tree holds no `config` file. The profile
+is named on the launch (`--profile=opsx-spec`) and, as a first argument
+with no option name, on `preflight.sh`; `task-state.sh` takes no profile.
 
 Alternatives:
 
@@ -133,8 +135,9 @@ edits. The driver answers that check itself: when
 in the report that it came from the reviewed checkout. Changed: one question
 to the user per run. Its options are the branch's tree and stopping the
 run, and also the merge base's tree (a temporary `git worktree` of the
-merge base, removed after the round) when the merge base holds the profile
-at that path. A branch that adds the tree for the first time, as this
+merge base, kept for every round and rerun of the spec review and removed
+when the spec review ends) when the merge base holds the profile at that
+path. A branch that adds the tree for the first time, as this
 change does, has no such base. The check runs before D4's.
 
 All three names carry the `opsx-` prefix, so a project file with a stock

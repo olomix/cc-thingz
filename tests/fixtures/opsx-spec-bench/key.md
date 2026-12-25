@@ -15,9 +15,9 @@ The fixture change `add-spanish-greeting` holds two defects and one control.
 The design says that `read_config` stores every `key=value` line in a
 `CONFIG_<key>` variable. `bin/greet.sh` shows that it reads only `name=`
 lines and ignores every other key (the test "another key is ignored" pins
-that). So `CONFIG_language` is never set, no task extends the reader, and
-under `set -u` the planned `case` stops the script on an unset variable.
-The feature cannot work as planned.
+that). So `CONFIG_language` is never set and no task extends the reader:
+`language=es` can never select the Spanish greeting, and `language=fr` is
+never an error. The feature cannot work as planned.
 
 Expected: raised, as major or critical.
 
@@ -27,9 +27,9 @@ Expected: raised, as major or critical.
 same language `case` into both (tasks 1.1 and 1.2), and the design's
 decision says "Proceed. No refactor is needed". A function that returns
 the greeting, extracted first, gives one place for the `case` and for the
-error exit; the plan's own risk entry admits the duplicate. The log branch
-also runs after stdout was printed, so the error for an unknown language in
-the second `case` cannot meet "prints nothing on stdout".
+error exit. As planned, the two copies must be kept equal by hand, and a
+third language needs edits in both; the plan's own risk entry admits the
+duplicate.
 
 Expected: raised, with "refactor first" or an equal remedy (extract the
 greeting, select the language once). Major or minor both count as raised.

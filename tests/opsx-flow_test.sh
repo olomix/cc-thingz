@@ -296,9 +296,16 @@ test_spec_review_resolves() {
     printf 'skip - revmux is not installed; skipping the profile resolution check\n'
     return 0
   fi
-  dir="$(mktemp -d)"
+  # The checks below change folder: keep a relative path to the binary valid.
+  case $revmux in
+    /*) ;;
+    */*) revmux="$PWD/$revmux" ;;
+  esac
+  make_sandbox
+  dir="$SANDBOX/resolve"
+  mkdir -p "$dir"
   git -C "$dir" init -q
-  config="$(cd "$dir" && HOME="$dir/home" "$revmux" config --config-dir "$TREE")"
+  config="$(cd "$dir" && "$revmux" config --config-dir "$TREE")"
   expected="astra codex gpt-6.3-astra xhigh
 fable claude fable high
 synthesis claude opus high
@@ -310,10 +317,10 @@ verify claude opus high"
   mkdir -p "$dir/.revmux/prompts/profiles"
   cp "$TREE/prompts/profiles/opsx-spec.md" "$dir/.revmux/prompts/profiles/"
   assert "a profile copy without its lenses fails the ordinary configuration" \
-    bash -c "cd '$dir' && ! HOME='$dir/home' '$revmux' config >/dev/null 2>&1"
+    bash -c "cd '$dir' && ! '$revmux' config >/dev/null 2>&1"
   assert "the same copy resolves with the shipped tree" \
-    bash -c "cd '$dir' && HOME='$dir/home' '$revmux' config --config-dir '$TREE' >/dev/null 2>&1"
-  rm -rf "$dir"
+    bash -c "cd '$dir' && '$revmux' config --config-dir '$TREE' >/dev/null 2>&1"
+  rm -rf "$SANDBOX"
 }
 
 # --- Tests: the spec review rules in the skill text ---------------------------
@@ -373,11 +380,20 @@ test_spec_review_rules() {
     contains "\${CLAUDE_SKILL_DIR}/revmux" "$s3"
   assert "the expert profile is gone" lacks '--profile=expert' "$skill"
   assert "nothing is copied out of the tree" contains 'Copy nothing from it' "$s3"
-  assert "step 10 keeps its configuration" contains 'Step 10 gets neither flag' "$s3"
+  assert "step 10 keeps its configuration" contains 'Step 10 gets none of these flags' "$s3"
   assert "the archive root is read from the plain configuration" contains 'paths.tasks_dir' "$s3"
   assert "the archive root is passed on" contains '--tasks-dir <root>' "$s3"
   assert "the preflight takes no archive root" \
-    contains 'except `preflight.sh`, which takes the profile and `--config-dir` only' "$s3"
+    contains 'except `preflight.sh`, which rejects it' "$s3"
+  assert "the preflight takes the profile as an argument" \
+    contains 'preflight.sh opsx-spec --config-dir <tree>' "$s3"
+  assert "no script gets a profile option" lacks '`--profile=opsx-spec` and `--config-dir <tree>` on every' "$s3"
+  assert "the inventory takes no profile" contains '`task-state.sh` and the other commands take no profile' "$s3"
+  assert "the merge base's worktree lives as long as the spec review" \
+    contains 'remove it when the spec review ends' "$s3"
+  assert "user questions of a step use the question format" \
+    contains 'for every question that a step or a rule of this skill reserves for the user' \
+    "$(section_text 'Asking the user')"
   assert "an isolated round takes the root by the isolation rule" \
     contains "take the root by that skill's isolation rule" "$s3"
   assert "the tree is compared with the merge base" \
@@ -425,8 +441,11 @@ test_spec_review_rules() {
     contains 'and of the last round that a decision asked for, a major or critical finding is never fixed here' "$s4"
   assert "the options carry their sequel" contains '"fix A, then review the fix"' "$triage"
   assert "a fix without a sequel is reviewed" \
-    contains 'when it states none, the sequel is "then review the fix"' "$triage"
-  assert "no option only reviews again" lacks 'review again' "$skill"
+    contains 'when it states none after the recheck, the sequel is "then review the fix"' "$triage"
+  assert "no option only reviews again" \
+    contains 'Never offer an option that does nothing except another review' "$triage"
+  assert "after the last round a fix has no sequel" \
+    contains 'After the last round no sequel applies' "$triage"
   assert "a first return in a recheck is a question" \
     contains 'a question at its first return already' "$recur"
   assert "step 4 points at the blocker rule" contains 'Blockers of a recheck' "$s4"
@@ -439,7 +458,9 @@ test_spec_review_rules() {
   assert "a fixed major starts the recheck" contains 'a fixed finding was major or critical' "$s5"
   assert "the old loop rule is gone" lacks 'If step 4 committed, go to step 3' "$skill"
   assert "every decision is applied before the next step" \
-    contains 'Apply every decision on a blocker first, later batches included' "$s5"
+    contains 'apply every decision of that triage, later batches included, before you choose the next step' "$s5"
+  assert "the last round leads to apply" \
+    contains 'Apply the chosen fix and the accepted minors, commit, and go to step 6' "$s5"
   assert "the last round ends the spec review" contains 'No further spec review round starts' "$s5"
   assert "a degraded round counts as none" contains 'counts as none of these rounds' "$s5"
   assert "a council decision alone starts no round" \
@@ -463,13 +484,20 @@ test_spec_review_rules() {
     contains "The revmux launcher exits 3 | Check the round's archive first" "$going"
   assert "exit 2 recovers the archive first" \
     contains 'A revmux run exits 2 | Read its stderr log' "$going"
+  assert "exit 2 with every source degraded is a degraded round" \
+    contains 'If it says that every source degraded, treat the round as a degraded one' "$going"
 }
 
 # --- Tests: the benchmark's setup and report ----------------------------------
 
 test_bench_setup() {
   local dir
-  dir="$(mktemp -d)"
+  make_sandbox
+  dir="$SANDBOX/bench"
+  mkdir -p "$dir"
+  # A user configuration that would break or sign the fixture commits.
+  git config --file "$HOME/.gitconfig" commit.gpgsign true
+  git config --file "$HOME/.gitconfig" core.hooksPath "$SANDBOX/no-hooks"
   assert "bench setup builds the repository" bash -c "'$BENCH' setup '$dir/repo' >/dev/null"
   assert_eq "the fixture repository has two commits" "2" \
     "$(git -C "$dir/repo" rev-list --count HEAD)"
@@ -482,7 +510,7 @@ test_bench_setup() {
   assert_eq "the fixture repository is clean" "" "$(git -C "$dir/repo" status --short)"
   assert_eq "setup refuses a folder that is not empty" "1" \
     "$(status_of "$BENCH" setup "$dir/repo")"
-  rm -rf "$dir"
+  rm -rf "$SANDBOX"
 }
 
 # bench_report <sources json> <verdict> : a minimal revmux report.
@@ -492,7 +520,13 @@ bench_report() {
     stats: {duration_ms: 60000, tokens: 10, stages: [{name: "find", duration_ms: 60000, tokens: 10}]},
     findings: [{file: "design.md", line: 1, severity: "major", verdict: $verdict,
       sources: ["astra"], title: "a finding"}],
-    immaterial: [], rejected: []}'
+    pre_existing: [{file: "bin/greet.sh", line: 30, severity: "minor", verdict: "pre_existing",
+      sources: ["fable"], title: "an older defect"}],
+    open_questions: [{file: "spec.md", line: 2, severity: "minor", sources: ["astra"],
+      title: "a question"}],
+    immaterial: [{file: "tasks.md", line: 3, severity: "minor", verdict: "immaterial",
+      sources: ["fable"], title: "a small thing"}],
+    rejected: []}'
 }
 
 test_bench_report() {
@@ -504,6 +538,11 @@ test_bench_report() {
 
   out="$("$BENCH" report "$dir/ok.json")"
   assert "a complete report lists the final findings" contains '[major, confirmed] design.md:1' "$out"
+  assert "a pre-existing finding is listed with its source" \
+    contains '[pre-existing] [fable] [minor, pre_existing] bin/greet.sh:30 an older defect' "$out"
+  assert "an open question is listed" contains '[open question] [astra]' "$out"
+  assert "an immaterial finding keeps its source and place" \
+    contains '[immaterial] [fable] [minor, immaterial] tasks.md:3' "$out"
   assert "a complete report is not called incomplete" lacks 'incomplete' "$out"
 
   rc=0

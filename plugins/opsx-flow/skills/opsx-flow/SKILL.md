@@ -146,8 +146,9 @@ were changes" test below is "did that step or loop commit".
      branch's tree or to stop the run. Offer the merge base's tree as a
      third option only when the merge base holds
      `prompts/profiles/opsx-spec.md` at that path; take it from a
-     temporary `git worktree` of the merge base and remove that worktree
-     after the round. This answers the revmux skill's own rules check for
+     temporary `git worktree` of the merge base, keep that worktree for
+     every round and rerun of the spec review, and remove it when the
+     spec review ends, whatever way it ends. This answers the revmux skill's own rules check for
      an explicit `--config-dir` inside the checkout.
    - **The archive.** Read `paths.tasks_dir` from a plain `revmux config`
      (no `--config-dir`), run in the checkout under review; it is
@@ -160,7 +161,7 @@ were changes" test below is "did that step or loop commit".
      and list the profile `opsx-spec`. A plain `revmux config` must
      succeed too: it is the configuration of step 10, and a project copy
      of the profile without the lenses it names breaks it. Then run the
-     revmux skill's preflight with the profile and `--config-dir <tree>`.
+     revmux skill's preflight, `preflight.sh opsx-spec --config-dir <tree>`.
      If one of the three fails, start no round and ask the user, naming
      the cause. If the project layer the round runs with holds a profile
      `opsx-spec` or a lens with a shipped name, name that file in the
@@ -168,12 +169,15 @@ were changes" test below is "did that step or loop commit".
      isolation leaves it out, say in the report that it was not used.
 
    In every round of this step:
-   - Pass `--profile=opsx-spec` and `--config-dir <tree>` on every revmux
-     command of the round: the revmux skill's `preflight.sh` and
-     `task-state.sh`, `revmux config`, `revmux new`, the launch and
-     `revmux web`. Pass `--tasks-dir <root>` on all of them except
-     `preflight.sh`, which takes the profile and `--config-dir` only.
-     Step 10 gets neither flag: it keeps its own configuration.
+   - Pass `--config-dir <tree>` on every revmux command of the round: the
+     revmux skill's `preflight.sh` and `task-state.sh`, `revmux config`,
+     `revmux new`, the launch and `revmux web`. Pass `--tasks-dir <root>`
+     on all of them except `preflight.sh`, which rejects it.
+   - Pass `--profile=opsx-spec` on the launch command. `preflight.sh`
+     takes the profile as its first argument, with no option name:
+     `preflight.sh opsx-spec --config-dir <tree>`. `task-state.sh` and the
+     other commands take no profile.
+   - Step 10 gets none of these flags: it keeps its own configuration.
    - Pass `--idle-timeout=7m` and `--hard-timeout=45m` on the launch
      command (see Review timeout).
 4. **Triage the findings** (see Triage). Make the artifact fixes as
@@ -189,15 +193,16 @@ were changes" test below is "did that step or loop commit".
    - The recheck is one round of step 3 whose scope is the fix commits
      (`git diff <reviewed commit>..HEAD`). Name in the scope the
      scenarios, tasks and documentation tasks those commits touch.
-   - Triage the recheck (step 4). With no blocker left, fix the accepted
-     minors, commit, and go to step 6.
-   - Apply every decision on a blocker first, later batches included. If
-     one of them ends with "then review the fix", run one last round of
-     step 3 over all fix commits since the recheck; otherwise go to
-     step 6. After that last round, a major or critical finding that the
-     triage does not reject goes to the user (see Asking the user), with
-     fixes and "stop the run" as the options. No further spec review
-     round starts.
+   - Triage the recheck (step 4): fix the accepted minors, and apply
+     every decision of that triage, later batches included, before you
+     choose the next step. If an applied decision ends with "then review
+     the fix", run one last round of step 3 over all fix commits since
+     the recheck; otherwise go to step 6.
+   - After that last round, a major or critical finding that the triage
+     does not reject goes to the user (see Asking the user), with fixes
+     and "stop the run" as the options. Apply the chosen fix and the
+     accepted minors, commit, and go to step 6. No further spec review
+     round starts, whatever the answer says.
 
    A degraded round is run again and counts as none of these rounds.
 6. **Apply.** First run
@@ -305,8 +310,9 @@ of its question is a concrete fix with its sequel: "fix A, then apply" or
 "fix A, then review the fix". Never offer an option that does nothing
 except another review: it chooses no fix and leaves nothing new to review. A
 fix outside the options, a council's `CUSTOM` or the user's own text,
-states its sequel in the same words; when it states none, the sequel is
-"then review the fix".
+states its sequel in the same words; when it states none after the
+recheck, the sequel is "then review the fix". After the last round no
+sequel applies: the fix is applied and the run goes to step 6.
 
 Fix all the obvious ones first, then get the decisions. For each fix sweep the same shape
 across the repo and every artifact at once. Prove each code fix with a
@@ -439,8 +445,9 @@ itself.
 
 ## Asking the user
 
-Use this outside agterm, for a question the council escalated, and when
-the council could not run.
+Use this outside agterm, for every question that a step or a rule of
+this skill reserves for the user, for a question the council escalated,
+and when the council could not run.
 
 Ask **one question per `AskUserQuestion` call**. Never batch them: an
 answer can settle, change or create the next questions, and the user may
@@ -515,7 +522,7 @@ user says stop. Handle trouble and continue:
 
 | Trouble | Do |
 |---|---|
-| A revmux run exits 2 | Read its stderr log. If it names a failed write of the report, the review is complete: read `findings.json` from the round's archive. Otherwise run the round again |
+| A revmux run exits 2 | Read its stderr log. If it names a failed write of the report, the review is complete: read `findings.json` from the round's archive. If it says that every source degraded, treat the round as a degraded one: the rows below apply, with the round's events and raw logs as the evidence. Otherwise run the round again |
 | A revmux run is degraded | Run the round again; a degraded run is not a clean round, and in the spec review it counts as no round of step 5. For a spec review round, see the next two rows first |
 | A spec review round is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer |
 | A spec review round is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |

@@ -21,8 +21,10 @@ die() {
   exit 1
 }
 
+# The user's signing and hooks must not run on the fixture commits.
 fixture_git() {
-  git -C "$1" -c user.name=bench -c user.email=bench@example.com "${@:2}"
+  git -C "$1" -c user.name=bench -c user.email=bench@example.com \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null "${@:2}"
 }
 
 # setup <dir> : a repository with two commits, the project and then the
@@ -99,14 +101,24 @@ report() {
     jq -r '.findings[] | "  [\(.sources | join("+"))] [\(.severity)] \(.file):\(.line) \(.title)"' \
       "$round/stages/1-found.json"
   fi
+  # Every list of the report, so that an item revmux kept under another
+  # verdict is not scored as dropped.
   printf '\nFinal findings\n'
-  jq -r '.findings[]
-    | "  [\(.sources | join("+"))] [\(.severity), \(.verdict)] \(.file):\(.line) \(.title)"' "$file"
-  jq -r '(.immaterial[]? | "  [immaterial] \(.title)"), (.rejected[]? | "  [rejected] \(.title)")' "$file"
+  jq -r '
+    def row(list): "  [\(list)] [\((.sources // []) | join("+"))] [\(.severity // "-"), "
+      + "\(.verdict // "-")] \(.file // "-"):\(.line // 0) \(.title)";
+    (.findings[]? | row("finding")), (.open_questions[]? | row("open question")),
+    (.pre_existing[]? | row("pre-existing")), (.immaterial[]? | row("immaterial")),
+    (.rejected[]? | row("rejected"))' "$file"
 }
 
 run() {
   command -v "$REVMUX" >/dev/null 2>&1 || die "run: $REVMUX is not installed"
+  # run changes folder below: a relative path to the binary must survive it.
+  case $REVMUX in
+    /*) ;;
+    */*) REVMUX="$PWD/$REVMUX" ;;
+  esac
   local work repo tasks tree paths rc=0 round marker
   work="$(mktemp -d)"
   repo="$work/repo"
