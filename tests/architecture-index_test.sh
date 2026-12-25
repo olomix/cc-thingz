@@ -251,6 +251,13 @@ test_check() {
 '
   assert_eq "a folder is a valid location" "0" "$(status_of "$AI" -C "$P" check)"
 
+  # CRLF line endings.
+  write_index "$CACHE_ENTRY"
+  sed -i.bak $'s/$/\r/' "$P/docs/architecture.md" && rm "$P/docs/architecture.md.bak"
+  assert_eq "an index with CRLF line endings is current" "0" "$(status_of "$AI" -C "$P" check)"
+  assert_eq "its entry and path are read without the carriage return" $'Cache\tlib/cache.sh' \
+    "$("$AI" -C "$P" entries)"
+
   assert_eq "an unknown command is an error" "64" "$(status_of "$AI" -C "$P" nope)"
   rm -rf "$TMP"
 }
@@ -357,6 +364,24 @@ test_pointers() {
   out="$("$AI" -C "$P" pointers --write)"
   assert "a cycle of links is reported as broken" contains 'CLAUDE.md: broken link to AGENTS.md' "$out"
   rm "$P/CLAUDE.md" "$P/AGENTS.md"
+
+  # A link whose target goes through a linked folder and "..": the real
+  # file is the one the system opens, not the one the text suggests.
+  mkdir -p "$P/docs/shared"
+  ln -s docs/shared "$P/shared"
+  echo '# Real' >"$P/docs/README.md"
+  echo '# Wrong' >"$P/README.md"
+  ln -s shared/../README.md "$P/CLAUDE.md"
+  "$AI" -C "$P" pointers --write >/dev/null
+  assert_eq "the pointer goes into the file the link really opens" "1" "$(pointer_count "$P/docs/README.md")"
+  assert_eq "the file of the same name in the root is not written" "# Wrong" "$(cat "$P/README.md")"
+  rm "$P/CLAUDE.md" "$P/shared" "$P/README.md"
+
+  # A pointer in a file with CRLF line endings is recognized.
+  { printf '# Claude\n\n'; cat "$SKILL_DIR/assets/pointer.md"; } | sed $'s/$/\r/' >"$P/CLAUDE.md"
+  out="$("$AI" -C "$P" pointers)"
+  assert "a pointer with CRLF line endings is the pointer" \
+    contains 'CLAUDE.md: holds the pointer' "$out"
 
   # The heading alone, over other text, is not the pointer.
   printf '# Claude\n\n## Shared abstractions\n\nWe like them.\n\n## Other\n\ndocs/architecture.md\n' >"$P/CLAUDE.md"

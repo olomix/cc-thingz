@@ -28,7 +28,8 @@ index_rows() {
     printf 'no index: %s does not exist\n' "$INDEX" >&2
     return 2
   fi
-  if ! grep -qx '## Index' "$ROOT/$INDEX"; then
+  # A file can have CRLF line endings: a carriage return is not text.
+  if ! grep -qx '## Index' < <(tr -d '\r' <"$ROOT/$INDEX"); then
     printf 'no index: %s has no "## Index" section\n' "$INDEX" >&2
     return 2
   fi
@@ -36,6 +37,7 @@ index_rows() {
     function flush() {
       if (name != "" && !located) printf "%s\tno-location\t\n", name
     }
+    { sub(/\r$/, "") }
     $0 == "## Index" { on = 1; next }
     on && /^## / { flush(); name = ""; on = 0 }
     !on { next }
@@ -101,7 +103,8 @@ resolve() {
       *) path="$(dirname "$path")/$target" ;;
     esac
   done
-  dir="$(cd "$(dirname "$path")" 2>/dev/null && pwd -P)" || return 0
+  # -P: ".." must apply to the physical folder, as the file tests do.
+  dir="$(cd -P "$(dirname "$path")" 2>/dev/null && pwd -P)" || return 0
   [[ -e $dir/$(basename "$path") ]] || return 0
   printf '%s/%s\n' "$dir" "$(basename "$path")"
 }
@@ -110,6 +113,7 @@ resolve() {
 # it), mention (the path elsewhere) or none.
 pointer_state() {
   if awk -v heading="$POINTER_HEADING" -v needle="$INDEX" '
+      { sub(/\r$/, "") }
       $0 == heading { on = 1; next }
       on && /^#/ { on = 0 }
       on && index($0, needle) { found = 1 }
@@ -198,7 +202,7 @@ if [[ ${1:-} == -C ]]; then
   shift 2
 fi
 [[ -d $ROOT ]] || die "no such folder: $ROOT"
-REAL_ROOT="$(cd "$ROOT" && pwd -P)"
+REAL_ROOT="$(cd -P "$ROOT" && pwd -P)"
 
 case ${1:-} in
   entries) entries ;;
