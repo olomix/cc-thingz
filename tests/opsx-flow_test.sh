@@ -15,7 +15,7 @@ COUNCIL="$SKILL_DIR/scripts/council.sh"
 MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 FAKE_TOOL="$SCRIPT_DIR/fixtures/fake-council-tool.sh"
 TREE="$SKILL_DIR/revmux"
-BENCH="$SCRIPT_DIR/opsx-spec-bench.sh"
+BENCH="$SCRIPT_DIR/opsx-bench.sh"
 
 PASS_COUNT=0
 
@@ -242,11 +242,13 @@ test_skill() {
   # The repository is public: no home paths in what the plugin ships.
   assert "no home directory paths in the plugin" no_home_paths "$PLUGIN_DIR"
   assert "no home directory paths in the benchmark" \
-    no_home_paths "$SCRIPT_DIR/fixtures/opsx-spec-bench" "$BENCH"
+    no_home_paths "$SCRIPT_DIR/fixtures/opsx-spec-bench" \
+    "$SCRIPT_DIR/fixtures/opsx-abstractions-bench" "$BENCH"
 }
 
 # --- Tests: the shipped revmux prompt tree ------------------------------------
 
+# shellcheck disable=SC2016  # the backticks below are Markdown, not shell
 test_spec_review_tree() {
   local profile="$TREE/prompts/profiles/opsx-spec.md" fm body lens
   local architect="$TREE/lenses/opsx-spec-architect.md"
@@ -258,8 +260,8 @@ test_spec_review_tree() {
   fm="$(frontmatter "$profile")"
   body="$(awk 'n>=2{print} $0=="---"{n++}' "$profile")"
   assert_eq "the profile has two reviewers" "2" "$(grep -c '^  - {name:' <<<"$fm")"
-  assert_eq "each reviewer carries exactly the two shipped lenses" "2" \
-    "$(grep -c 'lenses: \[opsx-spec-architect, opsx-spec-coherence\]' <<<"$fm")"
+  assert_eq "each reviewer carries exactly the three shipped lenses" "2" \
+    "$(grep -c 'lenses: \[opsx-spec-architect, opsx-spec-coherence, opsx-abstractions\]' <<<"$fm")"
   assert_eq "one reviewer runs on codex" "1" "$(grep -c '^  - {.*model: codex/' <<<"$fm")"
   assert "the other reviewer runs on the claude base model" grep -q '^model: claude/' <<<"$fm"
   assert_eq "no reviewer leaves both vendors" "1" "$(grep -c '^  - {.*model: ' <<<"$fm")"
@@ -281,12 +283,73 @@ test_spec_review_tree() {
   assert "the coherence lens asks for a documentation task" grep -q '^- \*\*Documentation\.' "$coherence"
   assert "the coherence lens accepts an existing check" \
     grep -q 'An existing check counts when the artifact cites it' "$coherence"
+  assert "the architect lens searches for no mechanism to reuse" \
+    bash -c "! grep -qE 'duplicate a mechanism|by reuse' '$architect'"
+  assert "the architect lens names the lens for reuse" \
+    contains 'is the job of the lens `opsx-abstractions`' "$(flat <"$architect")"
 }
 
-# runners <revmux config json> : the resolved runner of each roster entry and
-# stage of opsx-spec, one "name executor model effort" line each.
+# shellcheck disable=SC2016  # the backticks below are Markdown, not shell
+test_abstractions_tree() {
+  local lens="$TREE/lenses/opsx-abstractions.md" text fm body
+  local profile="$TREE/prompts/profiles/opsx-impl-abstractions.md"
+  assert "the tree ships the abstractions lens" test -f "$lens"
+  assert "the abstractions lens has a description" grep -q '^description:' <(frontmatter "$lens")
+  text="$(flat <"$lens")"
+  for class in 'use it' 'extend it' 'narrow it' 'go around it'; do
+    assert "the lens names the class $class" contains "- **$class** —" "$text"
+  done
+  assert "the lens lists the needs" contains '1. **Needs.**' "$text"
+  assert "the lens searches for each need" contains '2. **Search.**' "$text"
+  assert "the lens asks for file and line" contains 'Cite the file and line of what you find' "$text"
+  assert "a bypass finding needs an existing abstraction" \
+    contains 'Leave out a finding about a bypass that cites no existing abstraction' "$text"
+  assert "a justified bypass is not a defect" \
+    contains 'This is not a defect when the change states a reason and the reason holds against the code' "$text"
+  assert "code only tests call counts as code without a caller" \
+    contains 'Code that only tests call counts as code without a caller' "$text"
+  assert "a no-caller finding has its own evidence" \
+    contains 'the definition, the call that the change removed, and the search that found no other caller' "$text"
+  assert "a no-caller finding has no class" \
+    contains 'Such a finding has no class and needs no existing abstraction' "$text"
+  assert "the lens checks the design's list" \
+    contains 'under "Abstractions this change touches". Compare that list with your own search' "$text"
+  assert "the lens reports a missing index task" \
+    contains 'with no task that updates the index' "$text"
+  assert "the search is limited to what the change touches" \
+    contains 'Search only for what the change touches' "$text"
+  assert "old dead code is not reported" \
+    contains 'do not report code that was without a caller before the change' "$text"
+  assert "the index is a hint" contains 'It is a hint, never the authority' "$text"
+  assert "the lens tells drift by its cause" \
+    contains 'say whether the change caused the mismatch or whether it was there before the change' "$text"
+
+  assert "the tree ships the abstractions profile" test -f "$profile"
+  fm="$(frontmatter "$profile")"
+  body="$(awk 'n>=2{print} $0=="---"{n++}' "$profile" | flat)"
+  assert_eq "the abstractions profile has two reviewers" "2" "$(grep -c '^  - {name:' <<<"$fm")"
+  assert_eq "each of them carries only the abstractions lens" "2" \
+    "$(grep -c 'lenses: \[opsx-abstractions\]' <<<"$fm")"
+  assert_eq "one of them runs on codex" "1" "$(grep -c '^  - {.*model: codex/' <<<"$fm")"
+  assert "the other runs on the claude base model" grep -q '^model: claude/' <<<"$fm"
+  assert "the abstractions profile sets the synthesis stage" grep -q '^  synthesis: ' <<<"$fm"
+  assert "the abstractions profile sets the verify stage" grep -q '^  verify: ' <<<"$fm"
+  assert "its body is read-only" \
+    contains 'Do not modify, delete, move, stage or commit anything' "$body"
+  assert "its body forbids a shell redirect into a file" \
+    contains 'write a file through a shell redirect' "$body"
+  assert "its body forbids tests, builds and linters" \
+    contains 'Do not run tests, builds or linters' "$body"
+  assert "its bar rates a lost guarantee as major" \
+    contains '**major** — a second mechanism beside an existing abstraction that loses something the abstraction guarantees' "$body"
+  assert "its bar rates a harmless bypass and abandoned code as minor" \
+    contains '**minor** — a bypass that loses nothing but must now be kept equal by hand; a part of an abstraction, or a function, that the change left without a caller' "$body"
+}
+
+# runners <revmux config json> <profile> : the resolved runner of each roster
+# entry and stage of the profile, one "name executor model effort" line each.
 runners() {
-  jq -r '.profiles[] | select(.name == "opsx-spec")
+  jq -r --arg p "$2" '.profiles[] | select(.name == $p)
     | (.roster[], .stages[]) | "\(.name) \(.executor) \(.model) \(.effort)"' <<<"$1"
 }
 
@@ -310,9 +373,16 @@ test_spec_review_resolves() {
 fable claude fable high
 synthesis claude opus high
 verify claude opus high"
-  assert_eq "revmux resolves the shipped runners" "$expected" "$(runners "$config")"
-  assert_eq "revmux resolves both shipped lenses" "opsx-spec-architect opsx-spec-coherence" \
-    "$(jq -r '[.lenses[].name | select(startswith("opsx-spec-"))] | join(" ")' <<<"$config")"
+  assert_eq "revmux resolves the shipped runners" "$expected" "$(runners "$config" opsx-spec)"
+  assert_eq "revmux resolves the runners of the abstractions profile" "$expected" \
+    "$(runners "$config" opsx-impl-abstractions)"
+  assert_eq "revmux resolves the three shipped lenses" \
+    "opsx-abstractions opsx-spec-architect opsx-spec-coherence" \
+    "$(jq -r '[.lenses[].name | select(startswith("opsx-"))] | sort | join(" ")' <<<"$config")"
+  assert_eq "each reviewer of the spec profile resolves three lenses" "3 3" \
+    "$(jq -r '[.profiles[] | select(.name == "opsx-spec") | .roster[] | .lenses | length] | join(" ")' <<<"$config")"
+  assert_eq "each reviewer of the abstractions profile resolves one lens" "opsx-abstractions opsx-abstractions" \
+    "$(jq -r '[.profiles[] | select(.name == "opsx-impl-abstractions") | .roster[] | .lenses[]] | join(" ")' <<<"$config")"
   # A project copy of the profile without its lenses breaks plain revmux.
   mkdir -p "$dir/.revmux/prompts/profiles"
   cp "$TREE/prompts/profiles/opsx-spec.md" "$dir/.revmux/prompts/profiles/"
@@ -349,12 +419,15 @@ section_text() {
 
 # shellcheck disable=SC2016  # the backticks below are Markdown, not shell
 test_spec_review_rules() {
-  local skill overview s1 s3 s4 s5 s6 s10 s11 triage recur timeout going council report
+  local skill overview s1 s2 s3 s4 s5 s6 s9 s10 s11 s12 tree base brief triage recur timeout
+  local going council report
   local validate='openspec validate <change> --type change --strict --no-interactive'
   skill="$(flat <"$SKILL_DIR/SKILL.md")"
   overview="$(section_text Overview)"
   s1="$(step_text 1)" s3="$(step_text 3)" s4="$(step_text 4)" s5="$(step_text 5)"
-  s6="$(step_text 6)" s10="$(step_text 10)" s11="$(step_text 11)"
+  s2="$(step_text 2)" s6="$(step_text 6)" s9="$(step_text 9)" s10="$(step_text 10)"
+  s11="$(step_text 11)" s12="$(step_text 12)" tree="$(section_text 'The prompt tree')"
+  base="$(section_text 'The base of the implementation')" brief="$(section_text 'The brief')"
   triage="$(section_text Triage)" recur="$(section_text 'Recurring findings')"
   timeout="$(section_text 'Review timeout')" going="$(section_text 'Keep going')"
   council="$(section_text Council)" report="$(section_text Report)"
@@ -377,39 +450,52 @@ test_spec_review_rules() {
   # The round.
   assert "the spec review runs the shipped profile" contains '--profile=opsx-spec' "$s3"
   assert "the tree is reached through the skill directory" \
-    contains "\${CLAUDE_SKILL_DIR}/revmux" "$s3"
+    contains "\${CLAUDE_SKILL_DIR}/revmux" "$tree"
   assert "the expert profile is gone" lacks '--profile=expert' "$skill"
-  assert "nothing is copied out of the tree" contains 'Copy nothing from it' "$s3"
-  assert "step 10 keeps its configuration" contains 'Step 10 gets none of these flags' "$s3"
-  assert "the archive root is read from the plain configuration" contains 'paths.tasks_dir' "$s3"
-  assert "the archive root is passed on" contains '--tasks-dir <root>' "$s3"
+  assert "nothing is copied out of the tree" contains 'Copy nothing from it' "$tree"
+  assert "the loop of the final review keeps its configuration" \
+    contains 'The loop of the final review gets none of these flags except `--hard-timeout=45m`' "$tree"
+  assert "step 3 names the section" contains 'Do "The prompt tree" below for the profile `opsx-spec`' "$s3"
+  assert "the archive root is read from the plain configuration" contains 'paths.tasks_dir' "$tree"
+  assert "the archive root is passed on" contains '--tasks-dir <root>' "$tree"
   assert "the preflight takes no archive root" \
-    contains 'except `preflight.sh`, which rejects it' "$s3"
+    contains 'except `preflight.sh`, which rejects it' "$tree"
   assert "the preflight takes the profile as an argument" \
-    contains 'preflight.sh opsx-spec --config-dir <tree>' "$s3"
-  assert "no script gets a profile option" lacks '`--profile=opsx-spec` and `--config-dir <tree>` on every' "$s3"
-  assert "the inventory takes no profile" contains '`task-state.sh` and the other commands take no profile' "$s3"
-  assert "the merge base's worktree lives as long as the spec review" \
-    contains 'remove it when the spec review ends' "$s3"
+    contains 'preflight.sh <profile> --config-dir <tree>' "$tree"
+  assert "no script gets a profile option" lacks '`--profile=<profile>` and `--config-dir <tree>` on every' "$tree"
+  assert "the inventory takes no profile" contains '`task-state.sh` and the other commands take no profile' "$tree"
+  assert "the base's worktree lives until the last round of a shipped profile" \
+    contains 'keep that worktree until the last round of a shipped profile in the run, and remove it on every exit of the run' "$tree"
+  assert "the checks repeat before each shipped profile" \
+    contains 'Before the first round of each shipped profile, `opsx-spec` and `opsx-impl-abstractions`' "$tree"
+  assert "the comparison repeats before every later round" \
+    contains 'also before every later round of a shipped profile' "$tree"
+  assert "a tree that became changed is a new question" \
+    contains 'A tree that was unchanged and now differs is a new question' "$tree"
+  assert "a base without the next profile is a question" \
+    contains "So is a base's tree in use that lacks the profile of the next round" "$tree"
+  assert "a run that starts at step 10 prepares the tree" \
+    contains 'A run that starts at step 10 does this section before its abstractions round' "$tree"
   assert "user questions of a step use the question format" \
     contains 'for every question that a step or a rule of this skill reserves for the user' \
     "$(section_text 'Asking the user')"
   assert "an isolated round takes the root by the isolation rule" \
-    contains "take the root by that skill's isolation rule" "$s3"
-  assert "the tree is compared with the merge base" \
-    contains 'git diff --quiet <merge-base> -- <tree>' "$s3"
+    contains "take the root by that skill's isolation rule" "$tree"
+  assert "the tree is compared with the base of the implementation" \
+    contains 'git diff --quiet <base> -- <tree>' "$tree"
   assert "an unchanged tree is used and reported" \
-    contains 'Unchanged: use the tree, and say in the report' "$s3"
-  assert "a changed tree is a question" contains 'Changed: ask the user once per run' "$s3"
-  assert "the merge base's tree is offered only when it exists" \
-    contains 'only when the merge base holds `prompts/profiles/opsx-spec.md`' "$s3"
+    contains 'Unchanged: use the tree, and say in the report' "$tree"
+  assert "a changed tree is a question" \
+    contains "Changed: ask the user whether to review with the branch's tree or to stop the run" "$tree"
+  assert "the base's tree is offered only when it holds the profile" \
+    contains 'only when the base holds `prompts/profiles/<profile>.md`' "$tree"
   assert "the configuration with the tree is checked" \
-    contains 'revmux config --config-dir <tree> --tasks-dir <root>' "$s3"
+    contains 'revmux config --config-dir <tree> --tasks-dir <root>' "$tree"
   assert "the ordinary configuration is checked" \
-    contains 'A plain `revmux config` must succeed too' "$s3"
+    contains 'A plain `revmux config` must succeed too' "$tree"
   assert "an unused branch override is reported" \
-    contains 'say in the report that it was not used' "$s3"
-  assert "step 3 passes the idle timeout" contains '--idle-timeout=7m' "$s3"
+    contains 'say in the report that it was not used' "$tree"
+  assert "a round of a shipped profile passes the idle timeout" contains '--idle-timeout=7m' "$tree"
   assert "the scope names the brief of the round" contains 'context/brief.md' "$skill"
   assert "the scope names the decision section" \
     contains 'the section of `design.md` that holds the architecture decision, by its own name' "$skill"
@@ -426,7 +512,7 @@ test_spec_review_rules() {
 
   # Fixes, merge and blockers.
   assert "the run stands in for the update skill's confirmation" \
-    contains 'in steps 4, 8, 10 and 11, and the entry check of step 3' "$overview"
+    contains 'in steps 4, 8, 10, 11 and 12, and the entry check of step 3' "$overview"
   assert "artifact fixes go through the update skill" \
     contains 'through `openspec-update-change` when it is installed, by direct edits otherwise' "$triage"
   assert "a missing artifact is created from its instructions" \
@@ -469,36 +555,202 @@ test_spec_review_rules() {
     contains 'a degraded run is not counted' "$report"
 
   # Timeouts and trouble.
-  assert "the idle timeout stays at its default in the final review only" \
-    contains 'In the final review (step 10) leave `--idle-timeout` at its default' "$timeout"
+  assert "the idle timeout stays at its default in the loop of the final review only" \
+    contains 'In the loop of the final review leave `--idle-timeout` at its default' "$timeout"
+  assert "the abstractions round gets the longer idle timeout" \
+    contains 'in the spec review and in the abstractions round of the final review, pass `--idle-timeout=7m`' "$timeout"
   assert_eq "no other sentence leaves the idle timeout alone" "1" \
     "$(grep -o 'leave `--idle-timeout` at its default' <<<"$timeout" | wc -l | tr -d ' ')"
   assert "an empty Codex log is not a hang" contains 'an empty log is not a hang' "$timeout"
-  assert "a stalled spec round runs again with a longer limit" \
+  assert "a stalled round of a shipped profile runs again with a longer limit" \
     contains 'because a reviewer stalled | Run it again with `--idle-timeout=10m`' "$going"
   assert "a model error is looked for before a rerun" \
     contains 'look for a model error in the degrade reason' "$going"
   assert "a failed configuration check starts no round" \
-    contains 'The configuration check of step 3 fails | Start no round' "$going"
+    contains 'A check of "The prompt tree" fails | Start no round' "$going"
   assert "exit 3 recovers the archive first" \
     contains "The revmux launcher exits 3 | Check the round's archive first" "$going"
   assert "exit 2 recovers the archive first" \
     contains 'A revmux run exits 2 | Read its stderr log' "$going"
   assert "exit 2 with every source degraded is a degraded round" \
     contains 'If it says that every source degraded, treat the round as a degraded one' "$going"
+  assert "a degraded round is no round of the final review's loop" \
+    contains "as no round of the final review's loop" "$going"
+  assert "the model check covers every round of a shipped profile" \
+    contains 'A round of a shipped profile is degraded | Before any rerun' "$going"
+}
+
+# shellcheck disable=SC2016  # the backticks below are Markdown, not shell
+test_abstractions_rules() {
+  local skill s1 s2 s9 s10 s11 s12 base brief triage recur report council
+  local validate='openspec validate <change> --type change --strict --no-interactive'
+  skill="$(flat <"$SKILL_DIR/SKILL.md")"
+  s1="$(step_text 1)" s2="$(step_text 2)" s9="$(step_text 9)" s10="$(step_text 10)"
+  s11="$(step_text 11)" s12="$(step_text 12)"
+  base="$(section_text 'The base of the implementation')" brief="$(section_text 'The brief')"
+  triage="$(section_text Triage)" recur="$(section_text 'Recurring findings')"
+  report="$(section_text Report)" council="$(section_text Council)"
+
+  # What the propose step asks for.
+  assert "step 1 asks for the list of abstractions" \
+    contains '"Abstractions this change touches"' "$s1"
+  assert "step 1 names the four classes" \
+    contains '**use it**, **extend it**, **narrow it** or **go around it**' "$s1"
+  assert "step 1 asks for an index task only with an index" \
+    contains 'only when the project has an index (a `docs/architecture.md` with a `## Index` section)' "$s1"
+  assert "step 1 creates no index" contains 'Create no index yourself' "$s1"
+  assert "step 2 records the base" contains 'Record the base of the implementation in the brief' "$s2"
+
+  # The index in a scope.
+  assert "an index is a section" \
+    contains 'A project has an index when `docs/architecture.md` has a `## Index` section' "$brief"
+  assert "a moved file's old path counts" contains 'git diff --no-renames --name-only' "$brief"
+  assert "a plan takes its paths from the artifacts" \
+    contains 'For a spec review round take them from the paths that the artifacts name' "$brief"
+  assert "the scope of a plan names the design's list" \
+    contains 'also names the section "Abstractions this change touches" of `design.md`' "$brief"
+  assert "the index is never created" \
+    contains 'never create the file, and never add the section to a document that has none' "$brief"
+  assert "the brief keeps the base" contains '6. **The base**' "$brief"
+  assert "the brief keeps the two records" \
+    contains 'for each abstractions round, the commit it reviewed and the head after its triage' "$brief"
+
+  # The base.
+  assert "the first commit is found through the whole history" \
+    contains 'git log --full-history --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md' "$base"
+  assert "the base starts at the parent of the first commit" contains '`B0` is `P^`' "$base"
+  assert "no first commit or no parent is a question" \
+    contains 'git rev-parse --verify <P>^` fails' "$base"
+  assert "the refused commands have an item of their own" \
+    contains 'under an item of its own after the numbered ones, **Refused commands**' "$council"
+  assert "an ancestry error is a question" \
+    contains 'A higher status is an error: derive no base from it and ask the user' "$base"
+  assert "the forward move needs the first-parent line" \
+    contains 'git rev-list --first-parent <H> ^<B0>' "$base"
+  assert "the forward move needs one dominating candidate" \
+    contains 'one of them is a descendant of all the others or there is only one' "$base"
+  assert "every other case is a question with the diff sizes" \
+    contains 'git diff --shortstat <commit>..<H>' "$base"
+  assert "the base question goes to the user" contains 'Anything else: ask the user, not the council' "$base"
+  assert "the base is derived again at each entry" \
+    contains 'at each entry into the final review, never between the rounds of one loop' "$base"
+
+  # Step 10.
+  assert "the abstractions round runs the shipped profile" contains '`opsx-impl-abstractions`' "$s10"
+  assert "the abstractions round has its own task" contains '`<change>-abstractions`' "$s10"
+  assert "the loop runs in the task of the change" contains 'in the revmux task `<change>`' "$s10"
+  assert "the abstractions task has no branch line" \
+    contains 'give the task file of `<change>-abstractions` no `branch` line' "$s10"
+  assert "the round runs when none ran yet or the range qualifies" \
+    contains 'when none ran yet in this run, or when the commits since the recorded post-triage head qualify' "$s10"
+  assert "step 10 derives the base again" contains 'derive the base again at each entry into this step' "$s10"
+  assert "the scope of a loop round is cumulative" \
+    contains 'cumulative, from the base, with every exclusion of the earlier rounds' "$s10"
+  assert "no abstractions round between loop rounds" \
+    contains 'Run no abstractions round between the rounds of the loop' "$s10"
+  assert "the gate is critical and major after rejections and exclusions" \
+    contains 'critical or major, the triage does not reject it, and no exclusion of the round'"'"'s scope covers it' "$s10"
+  assert "a rejected major leaves a clean round" \
+    contains 'A round whose only majors are rejected or excluded is a clean round' "$s10"
+  assert "minor fixes start no round" contains 'A commit of minor fixes starts no round' "$s10"
+  assert "the ends are tested before any fix" \
+    contains 'Test these before any fix for the round'"'"'s gating findings' "$s10"
+  assert "a repeated finding in code ends the loop" \
+    contains 'not lower than the round before and that repeats one of them' "$s10"
+  assert "the fifth round ends the loop" contains 'the fifth round;' "$s10"
+  assert "fixes that grow the change end the loop" \
+    contains 'fixes that have grown the implementation well past its size at the first round' "$s10"
+  assert "the stops ask the user" contains 'report what is open and ask the user' "$s10"
+  assert "the growth stop gives the two sizes" \
+    contains 'give the size at the first round and the size now' "$s10"
+  assert "the batch rule is inside the cap" \
+    contains 'In the fifth round there is no confirming round' "$s10"
+  assert "a failed confirming round asks the user" \
+    contains 'if it returns a gating finding, report it and ask the user' "$s10"
+  assert "a degraded round is run again" \
+    contains 'A degraded round is run again and is no round of the loop' "$s10"
+  assert "the old step 11 rule is gone" lacks 'that round reviews the fix commit' "$skill"
+
+  # Steps 9, 11 and 12.
+  assert "step 11 triages every abstractions round" \
+    contains 'every round of step 10 and step 12, the abstractions rounds included' "$s11"
+  assert "step 11 holds the validation command" contains "$validate" "$s11"
+  assert "step 12 tests after every end of the loop" \
+    contains 'After every end of the loop, the clean one and the stops alike' "$s12"
+  assert "the rerun rule has its signals" \
+    contains 'an added, removed or changed call to an existing shared abstraction' "$s12"
+  assert "a doubt qualifies" contains 'When you cannot rule it out, the range qualifies' "$s12"
+  assert "one round for all fixes" contains 'one round for all of them, not one for each' "$s12"
+  assert "how the loop ended comes before the triage" \
+    contains 'Before you triage it, find out how the loop ended' "$s12"
+  assert "a confirming round is not resumable" \
+    contains 'clean round that is not the confirming round of the executed-text batch' "$s12"
+  assert "a gating fix resumes the loop" \
+    contains 'resume the loop with its next round, same count, cumulative from the base' "$s12"
+  assert "with no round left the user decides, an obvious finding included" \
+    contains 'reserved for the user before any fix and before any council hand-over, an obvious one included' "$s12"
+  assert "the three options with no round left" \
+    contains 'fix it, with verification as the only check; leave it, recorded as open' "$s12"
+  assert "the second record is written last" \
+    contains 'only after every authorized fix of that round, a fix the user approved included' "$s12"
+  assert "a committed final review goes back to verification" \
+    contains 'go to step 7. Otherwise go to step 13' "$s12"
+  assert "the verification cycle is tracked" \
+    contains 'Keep count of whether any pass of steps 7 to 9 committed since the last final review' "$s9"
+  assert "a clean verification after a clean cycle ends the run" \
+    contains 'to step 13 if none did' "$s9"
+  assert "a recurring finding in the loop is a question" \
+    contains 'ends the loop with a question to the user (step 10)' "$recur"
+  assert "a council decision in the final review starts no round by itself" \
+    contains 'for the final review steps 10 and 12' "$council"
+
+  # Triage of abstraction findings.
+  assert "the conditions are necessary only" \
+    contains 'The conditions below are necessary, not sufficient' "$triage"
+  assert "use it needs equivalent behavior" \
+    contains 'failures, defaults and side effects included, and needs no change itself' "$triage"
+  assert "narrow it needs a private part without a contract test" \
+    contains 'not exported, not documented as a contract, not reached by a dynamic lookup or a hook' "$triage"
+  assert "the other classes are decided" \
+    contains '"Extend it", "go around it" and every doubtful case are non-obvious' "$triage"
+  assert "before apply an extension becomes tasks" \
+    contains 'Before apply, a refactor that only this change needs becomes tasks' "$triage"
+  assert "after apply an extension is made in place" \
+    contains 'is made in place, as the fix of the finding' "$triage"
+  assert "the run never returns to apply for it" contains 'Never go back to step 6 for it' "$triage"
+  assert "an extension creates no index" \
+    contains 'create neither the file nor the section when it has none' "$triage"
+  assert "the fix gates as its finding does" contains 'The fix gates as its finding does' "$triage"
+  assert "the question says what reviews the fix" \
+    contains 'the question says what will review the fix, by the first of these that holds' "$triage"
+  assert "a refactor beyond the change goes to the user at once" \
+    contains 'is a question to the user at once, not to the council' "$triage"
+  assert "the other two lists are read" \
+    contains 'read those two lists too, and triage each finding of the lens there that this change caused' "$triage"
+  assert "a finding about the design's list is read from them too" \
+    contains "a finding about the design's list of abstractions" "$triage"
+  assert "drift is judged by cause" \
+    contains 'already there at the base of the implementation is listed in the Report and nowhere else' "$triage"
+
+  # The report.
+  assert "the report says once that there was no index" \
+    contains 'No index in `docs/architecture.md`: abstractions were found by search.' "$report"
+  assert "the report lists index drift" contains 'List under "Index drift"' "$report"
+  assert "the report counts the two kinds of round" \
+    contains 'count the abstractions rounds and the rounds of the loop separately' "$report"
 }
 
 # --- Tests: the benchmark's setup and report ----------------------------------
 
 test_bench_setup() {
-  local dir
+  local dir out rc
   make_sandbox
   dir="$SANDBOX/bench"
   mkdir -p "$dir"
   # A user configuration that would break or sign the fixture commits.
   git config --file "$HOME/.gitconfig" commit.gpgsign true
   git config --file "$HOME/.gitconfig" core.hooksPath "$SANDBOX/no-hooks"
-  assert "bench setup builds the repository" bash -c "'$BENCH' setup '$dir/repo' >/dev/null"
+  assert "bench setup builds the repository" bash -c "'$BENCH' setup spec '$dir/repo' >/dev/null"
   assert_eq "the fixture repository has two commits" "2" \
     "$(git -C "$dir/repo" rev-list --count HEAD)"
   assert_eq "the first commit holds no change" "" \
@@ -509,7 +761,29 @@ test_bench_setup() {
   assert_eq "the answer key is not copied" "" "$(find "$dir/repo" -name 'key.md')"
   assert_eq "the fixture repository is clean" "" "$(git -C "$dir/repo" status --short)"
   assert_eq "setup refuses a folder that is not empty" "1" \
-    "$(status_of "$BENCH" setup "$dir/repo")"
+    "$(status_of "$BENCH" setup spec "$dir/repo")"
+  assert_eq "the first commit of the spec fixture holds the project" \
+    "README.md bin/greet.sh openspec/config.yaml tests/greet_test.sh" \
+    "$(git -C "$dir/repo" ls-tree -r --name-only HEAD~1 | tr '\n' ' ' | sed 's/ $//')"
+
+  # The abstractions fixture has a third commit with the implementation.
+  assert "bench setup builds the abstractions fixture" \
+    bash -c "'$BENCH' setup abstractions '$dir/impl' >/dev/null"
+  assert_eq "the abstractions fixture has three commits" "3" \
+    "$(git -C "$dir/impl" rev-list --count HEAD)"
+  assert "its first commit holds the architecture index" \
+    contains 'docs/architecture.md' "$(git -C "$dir/impl" ls-tree -r --name-only HEAD~2)"
+  assert_eq "its first commit holds no change" "" \
+    "$(git -C "$dir/impl" ls-tree -r --name-only HEAD~2 -- openspec/changes)"
+  assert "its third commit adds the implementation" \
+    contains 'bin/stock.sh' "$(git -C "$dir/impl" diff --name-only HEAD~1 HEAD)"
+  assert_eq "its answer key is not copied" "" "$(find "$dir/impl" -name 'key.md')"
+  assert_eq "the abstractions fixture is clean" "" "$(git -C "$dir/impl" status --short)"
+
+  rc=0
+  out="$("$BENCH" setup nope "$dir/none" 2>&1)" || rc=$?
+  assert_eq "an unknown fixture is an error" "1" "$rc"
+  assert "an unknown fixture lists the names" contains 'the fixtures are: spec abstractions' "$out"
   rm -rf "$SANDBOX"
 }
 
@@ -560,7 +834,7 @@ test_bench_report() {
   assert "a failed verifier makes verify incomplete" contains 'verify incomplete' "$out"
 
   rc=0
-  out="$(REVMUX_BIN="$dir/no-such-revmux" "$BENCH" run 2>&1)" || rc=$?
+  out="$(REVMUX_BIN="$dir/no-such-revmux" "$BENCH" run spec 2>&1)" || rc=$?
   assert_eq "run without revmux exits non-zero" "1" "$rc"
   assert "run without revmux says so" contains 'is not installed' "$out"
   rm -rf "$dir"
@@ -977,7 +1251,9 @@ main() {
   test_manifests
   test_skill
   test_spec_review_tree
+  test_abstractions_tree
   test_spec_review_rules
+  test_abstractions_rules
   test_spec_review_resolves
   test_bench_setup
   test_bench_report

@@ -1,9 +1,9 @@
 ---
-description: review of an OpenSpec change before any code exists — two models, an architect lens and a coherence lens
+description: review of an OpenSpec change before any code exists — two models, an architect lens, a coherence lens and an abstractions lens
 model: claude/fable:high
 agents:
-  - {name: astra, lenses: [opsx-spec-architect, opsx-spec-coherence], model: codex/gpt-6.3-astra:xhigh, color: cyan}
-  - {name: fable, lenses: [opsx-spec-architect, opsx-spec-coherence], color: magenta}
+  - {name: astra, lenses: [opsx-spec-architect, opsx-spec-coherence, opsx-abstractions], model: codex/gpt-6.3-astra:xhigh, color: cyan}
+  - {name: fable, lenses: [opsx-spec-architect, opsx-spec-coherence, opsx-abstractions], color: magenta}
 stages:
   synthesis: claude/opus:high
   verify:    claude/opus:high
@@ -61,5 +61,5 @@ detail the plan deliberately leaves to implementation, or a second way to phrase
   makes it better, and say what the plan's choice costs. An alternative with no evidence from this
   repository is a preference; leave it out.
 - Report the confidence you actually have.
-- One problem is one finding, even when both lenses see it.
+- One problem is one finding, even when more than one lens sees it.
 - Silence beats a finding the reader has to disprove.
