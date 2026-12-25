@@ -7,7 +7,7 @@ Defines which shell commands the opsx-flow council chair may run without a rule 
 ## ADDED Requirements
 
 ### Requirement: The chair can read commit relations
-The chair's generated settings SHALL allow `git merge-base` and `git rev-parse` with any arguments after the subcommand, without a rule in the user's `council-allow.txt`, and no generated deny rule SHALL match an ordinary call of either.
+The chair's generated settings SHALL allow `git merge-base` and `git rev-parse`, with their arguments after the subcommand, without a rule in the user's `council-allow.txt`. The only calls of the two that the generated settings refuse SHALL be those that a deny rule for an option of every `git` command matches, such as the one for `--output`.
 
 #### Scenario: merge-base with the shipped rules
 - **WHEN** the user has no `council-allow.txt` and the chair runs `git merge-base --is-ancestor A B` or `git merge-base A B`
@@ -16,6 +16,10 @@ The chair's generated settings SHALL allow `git merge-base` and `git rev-parse` 
 #### Scenario: rev-parse with the shipped rules
 - **WHEN** the user has no `council-allow.txt` and the chair runs `git rev-parse HEAD`
 - **THEN** the settings allow the command
+
+#### Scenario: An option that is denied for every git command
+- **WHEN** the chair runs `git rev-parse --output-object-format=storage HEAD`
+- **THEN** the settings refuse the command, because the deny rule for `--output` matches it
 
 #### Scenario: An option before the subcommand
 - **WHEN** the chair runs `git -C other merge-base A B`
