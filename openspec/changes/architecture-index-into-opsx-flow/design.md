@@ -59,7 +59,9 @@ takes the plugin-root layout. It is the first task group.
 | The index parser | `plugins/architecture-index/skills/architecture-index/scripts/architecture-index.sh`, `entries` | use it: the driver calls it |
 | The driver's own reading of the index | `plugins/opsx-flow/skills/opsx-flow/SKILL.md`, "The architecture index" | narrow it: the sentence "Read the index yourself" and the test in words are removed, since the script takes that part |
 | The council script's lookup of its files | `council.sh`, `skill_dir` | use it: same rule, the folder is now the plugin root; the variable is renamed for what it holds |
-| The suites' path variables and helpers | `tests/opsx-flow_test.sh`, `tests/architecture-index_test.sh` | use it |
+| The suites' path variables and helpers | `tests/opsx-flow_test.sh`, `tests/architecture-index_test.sh` | use it; `test_check` of the second suite is extended by two assertions, not copied |
+| The shared preparation of the prompt tree | `plugins/opsx-flow/skills/opsx-flow/SKILL.md`, "The prompt tree" | use it: only the path of the tree changes; its checks and flags stay |
+| The benchmark runner | `tests/opsx-bench.sh`, `run` and `TREE` | use it: only the path of the tree changes |
 | The marketplace list | `.claude-plugin/marketplace.json` | narrow it: one entry is removed |
 
 ## Goals / Non-Goals
@@ -130,23 +132,37 @@ resolved path and does not change.
 
 1. Run `${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh -C <repository root> entries`.
 2. Status 0: the project has an index. Each printed line is an entry's
-   name and one of its `Location` paths. Match the paths with the paths the
-   change touches (the rule for those paths stays: `git diff --no-renames
-   --name-only` for an abstractions round, the paths the artifacts name for
-   a spec review round) and put the file and the matching entries' names
-   into the scope.
+   name and, after a tab, one of its `Location` paths. An entry with no
+   usable location prints its name with an empty path: such a line matches
+   nothing. Match the other paths with the paths the change touches (the
+   rule for those paths stays: `git diff --no-renames --name-only` for an
+   abstractions round, the paths the artifacts name for a spec review
+   round) and put the file and the matching entries' names into the scope.
+   The file is named also when no entry matches.
 3. Status 2: the project has no index. The file can be absent, or it can
    be a document with no `## Index` section. Add nothing, create nothing,
    and say so once in the Report, as today. This is the ordinary case of
    most projects and not a trouble.
-4. Any other status: the script could not run. Do not read the file by
-   hand in its place: run the round by search and name the failure in the
-   Report.
+4. Any other status: the script could not run, so the driver does not
+   know whether the project has an index. Do not read the file by hand in
+   its place. The scope names no entries, the round runs by search, and the
+   Report names the failure; it does not say "no index". This case takes
+   precedence over the two older rules of the main spec that speak of "a
+   project with an index": they hold when the lookup worked.
 
-Step 1 uses the same command to decide whether to ask for an index task.
+Step 1 uses the same command to decide whether to ask for an index task:
+status 0, ask for it under the existing condition; status 2, do not; any
+other status, do not, and name the failure in the Report.
 
-The sentence "Read the index yourself" is removed. The suite checks the
-command, the meaning of status 2 and the rule for another status.
+Two sentences of today's paragraph stay as they are, outside these
+branches, with their suite checks: the scope of a spec review round names
+the section "Abstractions this change touches" of `design.md`, also
+without an index; and the driver never creates the file and never adds the
+section to a document that has none. The sentence "Read the index
+yourself" is removed. In the suite, the two assertions that check the
+definition in words ("an index is a section", "the index is never
+created" keeps its second half) give way to checks of the command, the
+meaning of each status and the empty-path rule.
 
 Alternative: *a new command that takes the changed paths and prints the
 matching entries.* It would move the match into the script, with tests.
@@ -185,6 +201,19 @@ paths from prose, and the user asked for the existing command. Not now.
 - [A run of opsx-flow in progress in another session reads files that
   move] → the plugin loads in place; the owner starts this change when no
   other run is active.
+- [The run that applies this change is itself an opsx-flow run, loaded
+  from this checkout] → its loaded skill text holds the old absolute paths
+  of `council.sh` and of the prompt tree. After the commit of task group 1
+  those paths are gone: a council command would fail with "No such file",
+  and the abstractions round would name a folder that does not exist. From
+  that commit on, the driving session uses `P/scripts/council.sh` and
+  `P/revmux` as `<tree>` (task 1.7). Before its abstractions round it does
+  "The prompt tree" again for the new path. The comparison with the base
+  then reports a change, because the base has no file at the new path, and
+  the base cannot be offered as a tree: by the rule of that section the
+  user is asked whether to review with the branch's tree or to stop. The
+  tree's content is equal to the base's at the old path; the question says
+  so, with the `git diff` of the two paths as its evidence.
 
 ## Migration Plan
 
