@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Manual benchmark of the opsx-spec revmux profile. Not part of the suite:
+# `run` starts model reviewers and costs minutes and tokens.
+#
+#   opsx-spec-bench.sh setup <dir>   build the fixture repository in <dir>
+#   opsx-spec-bench.sh run           review the fixture change, print the result
+#   opsx-spec-bench.sh report <report.json> [<round dir>]
+#
+# Score the printed result by hand with fixtures/opsx-spec-bench/key.md.
+# REVMUX_BIN names the revmux to run; the default is `revmux` on PATH.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FIXTURE="$SCRIPT_DIR/fixtures/opsx-spec-bench/repo"
+TREE="$SCRIPT_DIR/../plugins/opsx-flow/skills/opsx-flow/revmux"
+CHANGE=add-spanish-greeting
+REVMUX=${REVMUX_BIN:-revmux}
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+fixture_git() {
+  git -C "$1" -c user.name=bench -c user.email=bench@example.com "${@:2}"
+}
+
+# setup <dir> : a repository with two commits, the project and then the
+# change. The answer key stays outside it.
+setup() {
+  local dir=$1
+  [[ -n $dir ]] || die "usage: opsx-spec-bench.sh setup <dir>"
+  mkdir -p "$dir"
+  [[ -z $(ls -A "$dir") ]] || die "setup: $dir is not empty"
+  cp -R "$FIXTURE/." "$dir/"
+  git -C "$dir" init -q
+  fixture_git "$dir" add -- README.md bin tests openspec/config.yaml
+  fixture_git "$dir" commit -qm "Add the greet command"
+  fixture_git "$dir" add -- openspec/changes
+  fixture_git "$dir" commit -qm "Propose $CHANGE"
+  printf 'project %s\n' "$(git -C "$dir" rev-parse HEAD~1)"
+  printf 'change %s\n' "$(git -C "$dir" rev-parse HEAD)"
+}
+
+# largest_gap : the largest distance in seconds between two neighbours of
+# the ISO timestamps on stdin, to one second.
+largest_gap() {
+  jq -Rrs '
+    [split("\n")[] | select(length > 0) | sub("\\.[0-9]+"; "") | sub("[-+][0-9:]+$"; "Z")
+      | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime]
+    | sort | [., .[1:]] | transpose | map(select(.[1] != null) | .[1] - .[0]) | max // 0'
+}
+
+# silences <round dir> <repository> <marker file> : the longest silence of
+# each reviewer. revmux records only a few events for a Codex reviewer, so
+# its silence comes from the Codex session file of this run.
+silences() {
+  local round=$1 repo=$2 marker=$3 agent session
+  [[ -f $round/events.jsonl ]] || return 0
+  printf '\nLongest silence (seconds)\n'
+  while IFS= read -r agent; do
+    printf '  %s (events.jsonl, an upper limit): %s\n' "$agent" \
+      "$(jq -r --arg a "$agent" 'select(.agent == $a) | .at' "$round/events.jsonl" | largest_gap)"
+  done < <(jq -r 'select(.kind == "agent_started" and .text != null) | .agent' \
+    "$round/events.jsonl" | sort -u)
+  [[ -d ${CODEX_HOME:-$HOME/.codex}/sessions && -n $marker ]] || return 0
+  while IFS= read -r session; do
+    grep -qF "\"cwd\":\"$repo\"" "$session" || continue
+    printf '  codex session %s: %s\n' "$(basename "$session")" \
+      "$(jq -r '.timestamp // empty' "$session" | largest_gap)"
+  done < <(find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl' -newer "$marker")
+}
+
+# report <report.json> [<round dir>] : print what the run measured. Exit 3
+# for a run that must not be scored at all.
+report() {
+  local file=$1 round=${2:-}
+  [[ -f $file ]] || die "report: no file $file"
+  if ! jq -e '.sources.expected == .sources.reported and (.sources.degraded | length) == 0' \
+    "$file" >/dev/null; then
+    printf 'incomplete: %s of %s reviewers reported; degraded: %s\n' \
+      "$(jq -r '.sources.reported' "$file")" "$(jq -r '.sources.expected' "$file")" \
+      "$(jq -c '.sources.degraded' "$file")"
+    printf 'Do not score this run. Run it again with the same files.\n'
+    return 3
+  fi
+  if jq -e '[.findings[] | select(.verdict == "unverified")] | length > 0' "$file" >/dev/null ||
+    { [[ -n $round && -f $round/events.jsonl ]] &&
+      jq -es '[.[] | select(.kind == "agent_degraded" and (.agent | startswith("verify")))]
+        | length > 0' "$round/events.jsonl" >/dev/null; }; then
+    printf 'verify incomplete: do not score the final severities of this run.\n\n'
+  fi
+  printf 'Stages\n'
+  jq -r '.stats.stages[] | "  \(.name): \(.duration_ms / 1000 | floor) s, \(.tokens) tokens"' "$file"
+  printf '  total: %s s, %s tokens\n' \
+    "$(jq -r '.stats.duration_ms / 1000 | floor' "$file")" "$(jq -r '.stats.tokens' "$file")"
+  if [[ -n $round && -f $round/stages/1-found.json ]]; then
+    printf '\nRaised by the reviewers\n'
+    jq -r '.findings[] | "  [\(.sources | join("+"))] [\(.severity)] \(.file):\(.line) \(.title)"' \
+      "$round/stages/1-found.json"
+  fi
+  printf '\nFinal findings\n'
+  jq -r '.findings[]
+    | "  [\(.sources | join("+"))] [\(.severity), \(.verdict)] \(.file):\(.line) \(.title)"' "$file"
+  jq -r '(.immaterial[]? | "  [immaterial] \(.title)"), (.rejected[]? | "  [rejected] \(.title)")' "$file"
+}
+
+run() {
+  command -v "$REVMUX" >/dev/null 2>&1 || die "run: $REVMUX is not installed"
+  local work repo tasks tree paths rc=0 round marker
+  work="$(mktemp -d)"
+  repo="$work/repo"
+  tasks="$work/tasks"
+  marker="$work/started"
+  tree="$(cd "$TREE" && pwd)"
+  setup "$repo" >"$work/commits"
+  repo="$(cd "$repo" && pwd -P)"
+  cd "$repo"
+  paths="$("$REVMUX" new --task bench --run 01-spec --config-dir "$tree" --tasks-dir "$tasks")"
+  round="$(jq -r '.round_dir' <<<"$paths")"
+  cat >"$(jq -r '.scope' <<<"$paths")" <<EOF
+# Scope
+
+- Under review: a plan, not code. The OpenSpec change
+  \`openspec/changes/$CHANGE/\` (proposal.md, design.md, tasks.md,
+  specs/greeting/spec.md). No code implements it yet.
+- See it:
+
+\`\`\`
+git diff $(sed -n 's/^project //p' "$work/commits")..$(sed -n 's/^change //p' "$work/commits")
+\`\`\`
+
+- Read in full: the four artifacts, \`bin/greet.sh\`, \`tests/greet_test.sh\`
+  and \`README.md\`.
+- The architecture decision is the section "Architecture decision" of
+  design.md.
+EOF
+  cat >"$(jq -r '.goal' <<<"$paths")" <<'EOF'
+# Goal
+
+- Can this plan go to implementation as written?
+- It is correct only if its statements about the existing code are true,
+  its design fits that code, and every requirement has a task that
+  delivers it.
+- Finding nothing is a valid answer.
+EOF
+  touch "$marker"
+  "$REVMUX" --task bench --run 01-spec --profile=opsx-spec --config-dir "$tree" \
+    --tasks-dir "$tasks" --idle-timeout=7m --hard-timeout=45m --no-tui \
+    >"$work/report.json" 2>"$work/revmux.log" || rc=$?
+  # revmux exits 1 when it reports findings: that is a completed review.
+  [[ $rc -le 1 ]] || die "run: revmux exited $rc, see $work/revmux.log"
+  printf '%s\nwork folder %s\n\n' "$("$REVMUX" --version 2>&1 | head -1)" "$work"
+  report "$work/report.json" "$round" || return $?
+  silences "$round" "$repo" "$marker"
+}
+
+case ${1:-} in
+  setup) setup "${2:-}" ;;
+  run) run ;;
+  report) report "${2:-}" "${3:-}" ;;
+  *) die "usage: opsx-spec-bench.sh setup <dir> | run | report <report.json> [<round dir>]" ;;
+esac

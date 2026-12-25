@@ -89,6 +89,10 @@ directory and the profile only.
 - **WHEN** the driver runs the revmux skill's preflight for a spec review round
 - **THEN** the command carries the profile and `--config-dir` and no `--tasks-dir`
 
+#### Scenario: The round runs from a checkout of the merge base
+- **WHEN** the branch changes `.revmux/`, so that the revmux skill runs the round from a temporary checkout
+- **THEN** the archive root is not inside that checkout, and it is the same root for every round of the task
+
 #### Scenario: No archive root is configured
 - **WHEN** no configuration sets a task archive root
 - **THEN** the spec review rounds and the final review rounds use the same default root
@@ -305,13 +309,38 @@ SHALL be run again and SHALL NOT count.
 - **AND** the degraded run does not count as the first round or as the recheck
 
 ### Requirement: A reviewer whose model is gone is the user's question
-When a spec review round ends degraded and the reason names a model, the
-driver SHALL ask the user at once, and SHALL run the round again only after
-the answer.
+Before it runs a degraded spec review round again, the driver SHALL look
+for a model error in the degrade reason and, for a Claude reviewer, in that
+reviewer's raw log of the round. When it finds one, it SHALL ask the user at
+once, and SHALL run the round again only after the answer.
 
-#### Scenario: A retired model
-- **WHEN** a reviewer degrades and its reason says that the model the profile names does not exist or is not available
+#### Scenario: A retired model of the Codex reviewer
+- **WHEN** the Codex reviewer degrades and its reason says that the model the profile names does not exist or is not available
 - **THEN** the driver asks the user before any rerun and names the model and the profile file
+
+#### Scenario: A retired model of the Claude reviewer
+- **WHEN** the Claude reviewer degrades with a reason that names no model, and its raw log in the round's `agents/` folder holds a message that the selected model does not exist or is not available
+- **THEN** the driver asks the user before any rerun and names the model and the profile file
+
+### Requirement: A silent reviewer gets more time before it is stopped
+Every revmux round of the spec review SHALL pass `--idle-timeout=7m` on the
+launch command, as a flag and never through a configuration file. A round
+that ends degraded because a reviewer was stopped for silence SHALL be run
+again with `--idle-timeout=10m`. The final review SHALL keep revmux's own
+idle timeout.
+
+#### Scenario: A spec review round
+- **WHEN** the driver starts a round of the spec review
+- **THEN** the launch command carries `--idle-timeout=7m` beside `--hard-timeout=45m`
+- **AND** the driver writes no revmux configuration file
+
+#### Scenario: A reviewer is stopped for silence
+- **WHEN** a spec review round ends degraded and the reason says that a reviewer stalled
+- **THEN** the driver runs the round again with `--idle-timeout=10m`
+
+#### Scenario: The final review
+- **WHEN** the driver starts a round of the final review
+- **THEN** the launch command carries no `--idle-timeout`
 
 ### Requirement: A blocker of the recheck is decided, never fixed on the spot
 In the triage of the recheck the driver SHALL first reject invalid
@@ -357,7 +386,8 @@ returns and the triage does not reject SHALL go to the user, with fixes and
 
 #### Scenario: The last round returns a major finding
 - **WHEN** the round a decision asked for returns a major finding that the triage does not reject
-- **THEN** the driver asks the user, offers fixes and "stop the run", and starts no further spec review round
+- **THEN** the driver edits nothing for it, also when one fix is visible
+- **AND** the driver asks the user, offers fixes and "stop the run", and starts no further spec review round
 
 #### Scenario: A council decision in the first triage
 - **WHEN** a council decision of the first round's triage changes a requirement

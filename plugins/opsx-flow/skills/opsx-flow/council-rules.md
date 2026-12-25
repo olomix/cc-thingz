@@ -101,7 +101,9 @@ Each question gets exactly one:
 
 - `OPTION <n>` — one of the listed options, unchanged.
 - `CUSTOM` — a fix that is not in the list. Describe it precisely enough
-  for the driver to apply without a further question.
+  for the driver to apply without a further question. When the listed
+  options end with "then apply" or "then review the fix", end your fix
+  with one of the two as well; without it the driver reviews the fix.
 - `REJECT` — the finding is invalid. Give the concrete reason.
 - `ESCALATE` — the answer needs a fact or a preference that only the user
   has, or it lies outside what the run authorizes. Say what is missing.

@@ -305,6 +305,83 @@ finding with one obvious fix is fixed and committed. A finding with several
 valid fixes, or one that changes behavior or scope, needs a decision.
 Outside agterm the user gets it, one question at a time.
 
+The propose step asks for an architecture decision in `design.md`: proceed,
+refactor first, or simplify, with the repository paths that support it. A
+refactor inside the change's scope becomes the first tasks; one beyond the
+prompt is a question to you. A run that starts at the spec review adds a
+missing decision first.
+
+### The spec review
+
+The review of the plan, before any code exists, runs a revmux profile that
+the plugin ships in `skills/opsx-flow/revmux/`:
+
+- `prompts/profiles/opsx-spec.md`: two reviewers with the same two lenses,
+  `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`; synthesis and verify
+  run on `claude/opus:high`. The reviewers are told to change nothing.
+- `lenses/opsx-spec-architect.md`: are the plan's statements about the
+  existing code true, does the design fit that code, must a refactor come
+  first, is there a simpler design that reuses what exists.
+- `lenses/opsx-spec-coherence.md`: does every agreed item have a
+  requirement, every requirement a scenario, every scenario a task and
+  every user-visible change a documentation task; do the artifacts
+  contradict each other.
+
+The skill passes that folder to revmux with `--config-dir` and copies
+nothing into your project or your configuration. What to know:
+
+- For spec review rounds `--config-dir` takes the place of
+  `~/.config/revmux`, so your own prompts and `config` file there do not
+  apply to them. The task archive root is kept: the skill reads it from
+  your ordinary configuration and passes it as `--tasks-dir`. The final
+  review runs with your ordinary configuration.
+- A project replaces a shipped file through its own `.revmux/`: a file of
+  the same name under `.revmux/prompts/profiles/` or `.revmux/lenses/`
+  wins, and the report names it. Every lens that such a profile names must
+  resolve both with and without the shipped folder, because revmux checks
+  every profile it loads. A copy that keeps the shipped roster therefore
+  needs both shipped lens files in `.revmux/lenses/`; a profile that names
+  only revmux's own lenses needs none. The skill checks both
+  configurations before the first round and asks you when one fails.
+- When the plugin is installed from the repository under review, the
+  folder is used without a question only if the branch did not change it.
+- Each round passes `--idle-timeout=7m` and `--hard-timeout=45m`. revmux
+  stops a reviewer after 2 minutes without output by default, and a Codex
+  reviewer whose stream died is silent for 5 minutes before it goes on. A
+  round that loses a reviewer to a stall runs again with
+  `--idle-timeout=10m`.
+- `openspec validate --strict` runs before the first round, before apply,
+  and before every commit that edits an artifact.
+
+The loop is short. After the first round and its fixes, one recheck runs
+on the fix commits if a major or critical finding was fixed, or if a fix
+changed a requirement, a scenario or the architecture decision. A major or
+critical finding of the recheck is never fixed on the spot: the council or
+you decide it, and each option is a fix followed by apply or by one last
+review. So a plan gets at most three rounds, and apply never starts with
+such a finding open. Fixes reach every artifact they affect, through
+`openspec-update-change` when it is installed.
+
+`tests/opsx-spec-bench.sh` measures the shipped profile on a fixture: a
+small project with an OpenSpec change that holds a false statement about
+the code, a missing prerequisite refactor, and one correct but unusual
+choice as a control.
+
+```
+tests/opsx-spec-bench.sh setup /tmp/bench-repo   # only build the fixture repository
+tests/opsx-spec-bench.sh run                     # review it once and print the result
+```
+
+`run` starts the two model reviewers, so it takes minutes and tokens and is
+not part of the test suite. `REVMUX_BIN` names another revmux binary for it
+and for the suite's resolution check. It prints the time and tokens of each stage,
+what each reviewer raised, the final findings, and the longest silence of
+each reviewer. Score it by hand with
+`tests/fixtures/opsx-spec-bench/key.md`: "raised" from the reviewers' list,
+the final severity from the final list. A run that prints `incomplete` lost
+a reviewer: do not score it, run it again. The last recorded result is in
+`tests/fixtures/opsx-spec-bench/RESULTS.md`.
+
 Inside [agterm](https://github.com/umputun/agterm) a **council** decides
 instead. `skills/opsx-flow/scripts/council.sh` opens a session next to the
 current one, splits it, and starts Claude Code on the left and Codex on the
@@ -443,9 +520,11 @@ shellcheck tests/session-park_test.sh \
   plugins/session-park/skills/session-park/scripts/*.sh
 tests/session-park_test.sh
 
-shellcheck tests/opsx-flow_test.sh \
+shellcheck tests/opsx-flow_test.sh tests/opsx-spec-bench.sh \
   plugins/opsx-flow/skills/opsx-flow/scripts/*.sh \
-  tests/fixtures/fake-agtermctl.sh tests/fixtures/fake-council-tool.sh
+  tests/fixtures/fake-agtermctl.sh tests/fixtures/fake-council-tool.sh \
+  tests/fixtures/opsx-spec-bench/repo/bin/*.sh \
+  tests/fixtures/opsx-spec-bench/repo/tests/*.sh
 tests/opsx-flow_test.sh
 ```
 

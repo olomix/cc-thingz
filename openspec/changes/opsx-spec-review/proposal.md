@@ -44,8 +44,14 @@ all three known majors. This change ships that profile and shortens the loop.
   finding of the recheck that the triage does not reject is never fixed on
   the spot: it becomes a question for the council or the user whose options
   are fixes, each followed by apply or by one last review. Apply never
-  starts with such a finding open. A degraded round whose reason names a
-  model is a question to the user at once.
+  starts with such a finding open. A degraded round caused by a model that
+  is gone is a question to the user at once.
+- Spec review rounds pass `--idle-timeout=7m` as a flag, and a round that
+  degrades because a reviewer stalled runs again with `--idle-timeout=10m`.
+  On this change's own review the Codex reviewer was stopped twice after 2
+  minutes of silence and the round lost it, and a later round showed two
+  silences of 300 seconds after which Codex went on by itself. The final
+  review is unchanged.
 - Triage merges findings that name the same failure and the same remedy at
   different places, with the highest severity among them.
 - The "Keep going" row for the launcher's exit 3 recovers an archived

@@ -107,12 +107,21 @@ without care a user who keeps the archive outside the repository would get
 spec rounds under `./.revmux/tasks` and final rounds in their own root: two
 histories for one task, and untracked files in a project that does not
 ignore that folder. Before round 1 the driver reads `paths.tasks_dir` from a
-plain `revmux config` (no `--config-dir`) and passes it as an absolute
+plain `revmux config` (no `--config-dir`), run in the checkout under
+review, and passes it as an absolute
 `--tasks-dir` on every spec review command that accepts it: `revmux config`,
 `revmux new`, the launch, `revmux web` and `task-state.sh`. `preflight.sh`
 takes `--config-dir` and the profile only and rejects any other option, as
 the revmux skill's own rule 6 says. Step 10 is unchanged and resolves the
 same root by itself.
+
+One exception: when the branch changes `.revmux/`, the revmux skill runs
+the round from a temporary checkout of the merge base. `paths.tasks_dir`
+read there points into that checkout, which is deleted after the round. In
+that case the root comes from that skill's own isolation rule: the
+`tasks-dir` knob's value read in the base checkout, joined to the reviewed
+checkout's top level when it is relative. The task keeps that root for all
+its rounds.
 
 **A tree inside the reviewed checkout.** In a repository that hosts the
 plugin (this one), `${CLAUDE_SKILL_DIR}/revmux` is inside the checkout under
@@ -230,9 +239,14 @@ shipped roster therefore needs both shipped lens files in `.revmux/lenses/`;
 a profile that names only stock lenses needs none.
 
 A model the profile names that no longer exists is not visible to
-`revmux config`; it shows as a failed or degraded reviewer. For a degraded
-round whose reason names the model, the driver asks the user at once, not
-after three tries.
+`revmux config`; it shows as a failed or degraded reviewer, and the driver
+then asks the user at once, not after three tries. Where the model error
+is found depends on the reviewer. For a Codex reviewer revmux copies the
+CLI's diagnostic into the degrade reason. For a Claude reviewer the reason
+is only "exited 1" or "returned no structured output", and the model error
+is an assistant message in that reviewer's raw log in the round's `agents/`
+folder. So before any rerun of a degraded round the driver reads the reason
+and, for a Claude reviewer, that raw log and the retry log beside it.
 
 ### D5. The decision is asked for in step 1, not enforced by a schema
 
@@ -351,9 +365,10 @@ step 4 fixes obvious findings and commits before step 5 is read:
 7. The driver applies every decision of the recheck's triage first, later
    batches included. If any applied decision ends with "then review the
    fix", one round runs over all fix commits since the recheck; otherwise
-   the run goes to step 6. That round is the last spec review round. A
-   blocker it returns goes to the user, not the council, with fixes and
-   "stop the run" as options.
+   the run goes to step 6. That round is the last spec review round. Its
+   triage follows item 4 too: nothing is edited for a blocker. A blocker
+   it returns goes to the user, not the council, with fixes and "stop the
+   run" as options.
 
 So a spec review has at most three rounds: the first, the recheck, and one
 that a decision asked for. A degraded round is run again and does not count
@@ -426,7 +441,9 @@ tests/opsx-spec-bench.sh                  setup | run
   check is skipped with a message.
 
 A model run costs minutes and tokens and its result varies, so `run` is not
-part of the test suite.
+part of the test suite. The script and the suite's resolution check take
+the binary from `REVMUX_BIN`, as `council.sh` takes its tools from
+`CODEX_BIN` and `CLAUDE_BIN`.
 
 `RESULTS.md` is a regression baseline for the shipped files on this
 fixture. It does not compare the two profiles: the "third of the time"
@@ -443,12 +460,75 @@ stderr names a failed write of the report also has a complete archive. Both
 rows are corrected while the table is edited for D4. These defects are
 older than this change.
 
+### D13. Spec rounds get a 7 minute idle timeout, and 10 minutes after a stall
+
+revmux stops a reviewer that gives no output for its idle timeout, 2
+minutes by default, tries it once more, and then marks it degraded. "Review
+timeout" in `SKILL.md` says to leave that value at its default.
+
+Observed on this change's own review, in the Codex session files:
+
+- Round `01-spec` (`expert`, default limit): the Codex reviewer at `xhigh`
+  worked normally, then gave no output for 2 minutes, in both attempts, and
+  was degraded after 5m42s. The round went on with one reviewer.
+- Round `02-spec-rerun` (`--idle-timeout=10m`): it completed on the first
+  attempt in 8m40s. Its longest silence was 103 seconds.
+- Round `03-after-fix` (`--idle-timeout=10m`): two silences of 300.0 and
+  300.2 seconds. After each one the session went on, and the reviewer
+  completed with 18 findings.
+
+The two 300 second silences match a Codex stream that died and that Codex
+dropped and opened again by itself after its own stream idle timeout. The
+length of that timeout is read from the two measurements, not from Codex's
+documentation. revmux resets its idle timer when the session file grows,
+so a limit of 5 minutes would expire at the moment Codex recovers, and stop
+a reviewer that was about to continue.
+
+Not proven: that a dead stream is also what silenced round `01-spec`. A
+dead stream is silent for more than 2 minutes, so it would explain it.
+
+The decision rests on the cost of each error. Two false stops degrade a
+reviewer, a degraded round does not count (D8), and the whole round runs
+again: 10 to 30 minutes. A real hang under a longer limit costs only the
+difference: 10 more minutes for two attempts at 7 minutes.
+`opsx-spec` uses the same Codex reviewer at `xhigh`.
+
+- Every spec review launch carries `--idle-timeout=7m` beside
+  `--hard-timeout=45m`: clearly above the 300 seconds after which a Codex
+  stream recovers.
+- A round that degrades because a reviewer stalled is run again with
+  `--idle-timeout=10m`. The slow detection of a real hang (20 minutes for
+  two attempts) is paid only then.
+- A flag, never a config file under `.revmux/`: the same reason as for
+  `--hard-timeout`.
+- Step 10 keeps the default. Its profiles and reviewers are different, and
+  it belongs to a later change. The sentence "Leave `--idle-timeout` at its
+  default" is narrowed to the final review.
+- "Review timeout" also gets the diagnosis note: a Codex reviewer's log in
+  the round's `agents/` folder stays empty until the reviewer finishes, so
+  an empty log is not a hang; the live activity is in the newest session
+  file under the Codex home.
+
+Alternatives:
+
+- *Keep the default and decide after the benchmark* (the earlier text of
+  this plan). The stall is already observed with the reviewer the profile
+  uses. Rejected.
+- *5 minutes*, the value revmux gives agents that are silent while they
+  think. It is equal to the measured recovery time of a Codex stream.
+  Rejected.
+- *10 minutes for every round.* A real hang then always costs 20 minutes
+  before the round degrades. Rejected.
+- *7 minutes also for the rerun.* If 7 is too short the rerun fails the
+  same way, and "Keep going" asks the user only after three failures.
+  Rejected.
+
 ## Risks / Trade-offs
 
 - [The profile names models that will be replaced] → revmux's own profiles
   have the same property. `revmux config` cannot see a retired model; the
-  round fails or degrades, and for a degraded round whose reason names the
-  model the driver asks the user at once (D4). A project can override the
+  round fails or degrades, and when the degrade reason or the reviewer's
+  raw log shows a model error the driver asks the user at once (D4). A project can override the
   file. The README names the models.
 - [The measurement is one replay on one change] → D11 gives a repeatable
   check; the baseline is recorded with the revmux version and the date.
@@ -459,12 +539,11 @@ older than this change.
   archive root is read from the ordinary configuration and passed as
   `--tasks-dir` (D1); the timeout is a flag already (`--hard-timeout=45m`).
   Other knobs of the user's `config` file do not apply to spec rounds.
-- [A reviewer stalls at revmux's default idle timeout] → seen with the
-  `expert` profile at `xhigh` on this change's own review. Task 6.2 records
-  whether `opsx-spec` needs `--idle-timeout`; if it does, step 3 passes it
-  as a flag beside `--hard-timeout` for spec rounds, and the sentence "Leave
-  `--idle-timeout` at its default" of "Review timeout" is narrowed to the
-  final review in the same task.
+- [A reviewer stalls at revmux's default idle timeout] → D13. The values
+  rest on three rounds of one change; task 6.2 records the longest silence
+  of each reviewer, so they can be corrected.
+- [A longer idle timeout hides a real hang for longer] → at most 14 minutes
+  for two attempts in the normal case, 20 in a rerun after a stall (D13).
 - [A project override of `opsx-spec` changes the roster silently, or
   breaks plain revmux calls] → the report names every override, and D4's
   second command catches the broken case before a round starts.
