@@ -20,8 +20,8 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-skill_dir=$(dirname "$here")
-rules="$skill_dir/council-rules.md"
+plugin_dir=$(dirname "$here")
+rules="$plugin_dir/council-rules.md"
 ctl=${AGTERMCTL:-agtermctl}
 mailbox=${MAILBOX_CHAT:-mailbox-chat.py}
 codex_bin=${CODEX_BIN:-codex}
@@ -75,7 +75,7 @@ claude_settings() {
   # skill's repository.
   local own=${COUNCIL_ALLOW_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/opsx-flow/council-allow.txt}
   local extra
-  extra=$(cat "$skill_dir/council-allow.txt" 2>/dev/null || true)$'\n'$(cat "$own" 2>/dev/null || true)
+  extra=$(cat "$plugin_dir/council-allow.txt" 2>/dev/null || true)$'\n'$(cat "$own" 2>/dev/null || true)
   # The sandbox key: with the user's sandbox auto-allow, Bash would run
   # with no rule and could write in every working directory.
   jq -cn --arg extra "$extra" --arg scratch "Edit(/$repo/.opsx-flow/**)" --arg dirs "${2:-}" '

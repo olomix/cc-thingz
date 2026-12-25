@@ -315,7 +315,7 @@ existing shared abstractions the change touches, each with one class: use
 it, extend it, narrow it, or go around it.
 
 Inside [agterm](https://github.com/umputun/agterm) a **council** decides
-instead. `skills/opsx-flow/scripts/council.sh` opens a session next to the
+instead. `scripts/council.sh` of the plugin opens a session next to the
 current one, splits it, and starts Claude Code on the left and Codex on the
 right. Both read the same context file and `council-rules.md`, debate
 through agterm's pane mailboxes, and the Claude member writes one decision
@@ -401,7 +401,7 @@ The council members only research:
 - The Claude member runs no `kubectl`, `helm`, `aws` or `terraform`
   command by default: an option can turn a read into a write, a program
   run or a printed secret, and no deny list catches each one.
-  `skills/opsx-flow/council-allow.txt` holds example rules, how to write
+  `council-allow.txt` of the plugin holds example rules, how to write
   a narrow one, and deny rules for the known cases, which also guard the
   rules you add. Your own rules go into
   `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
@@ -418,7 +418,7 @@ The council members only research:
 ### The spec review
 
 The review of the plan, before any code exists, runs a revmux profile that
-the plugin ships in `skills/opsx-flow/revmux/`:
+the plugin ships in its `revmux/` folder:
 
 - `prompts/profiles/opsx-spec.md`: two reviewers with the same three
   lenses, `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`; synthesis
@@ -657,7 +657,7 @@ shellcheck tests/session-park_test.sh \
 tests/session-park_test.sh
 
 shellcheck tests/opsx-flow_test.sh tests/opsx-bench.sh \
-  plugins/opsx-flow/skills/opsx-flow/scripts/*.sh \
+  plugins/opsx-flow/scripts/*.sh \
   tests/fixtures/fake-agtermctl.sh tests/fixtures/fake-council-tool.sh \
   tests/fixtures/opsx-spec-bench/repo/bin/*.sh \
   tests/fixtures/opsx-spec-bench/repo/tests/*.sh \

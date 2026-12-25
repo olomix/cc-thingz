@@ -315,7 +315,7 @@ skill), so code and specs agree.
 ## The prompt tree
 
 The plugin ships two revmux profiles and their lenses in
-`${CLAUDE_SKILL_DIR}/revmux`: `opsx-spec` for the spec review (step 3) and
+`${CLAUDE_PLUGIN_ROOT}/revmux`: `opsx-spec` for the spec review (step 3) and
 `opsx-impl-abstractions` for the abstractions round of the final review
 (steps 10 and 12). A round that runs one of them is "a round of a shipped
 profile" below. Resolve that folder to an absolute path; it is `<tree>`
@@ -581,8 +581,8 @@ test that fails on the old code.
 Inside agterm the non-obvious findings of a triage go to a council, not to
 the user: a Claude Code and a Codex in a new agterm session beside this
 one. They debate through mailbox chat and choose a fix for each question.
-`council.sh` below is `${CLAUDE_SKILL_DIR}/scripts/council.sh`; it does the
-agterm work. `council-rules.md` beside this file holds the members' rules
+`council.sh` below is `${CLAUDE_PLUGIN_ROOT}/scripts/council.sh`; it does
+the agterm work. `${CLAUDE_PLUGIN_ROOT}/council-rules.md` holds the members' rules
 and the decision format.
 
 The council is optional. Before the first hand-over of a run, run
@@ -596,7 +596,7 @@ the chair can write in `.opsx-flow/` only, Codex in `.opsx-flow/` and in
 temp folders, they can search and read the web, and what they are not
 allowed is refused without a prompt. The chair runs no `kubectl`, `helm`,
 `aws` or `terraform` command unless the user allowed it in their own
-list; `council-allow.txt` beside this file ships only deny rules and
+list; `${CLAUDE_PLUGIN_ROOT}/council-allow.txt` ships only deny rules and
 examples.
 The allow rules in the user's own Claude Code settings still apply to the
 chair; `council.sh` denies the usual state changes (`git commit`,
