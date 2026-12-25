@@ -823,7 +823,13 @@ once: member | command | what it was for | the rule line to add. Write the
 rule line ready to paste into `~/.config/opsx-flow/council-allow.txt`, as narrow as the
 command allows (`Bash(gcloud compute instances list*)`, not
 `Bash(gcloud *)`), and write "do not add" with the reason for a command
-that can change state or print a secret. `council.sh` always refuses a
+that can change state or print a secret. Before you suggest a rule line,
+compare the command with `permissions.deny` in the output of
+`council.sh settings <repo root>`: a deny rule wins over every allow
+rule. Compare a command with a leading option in its rewritten form (see
+below). When one matches (`git branch --contains <sha>` against
+`Bash(git branch*)`), write "no rule can allow it" and name that deny
+rule. `council.sh` always refuses a
 `git`, `kubectl`, `helm` or `terraform` command with an option before
 the subcommand, and `rg` with `--pre` or `--hostname-bin`; no allow rule changes
 that. For such a command give the rule for its rewritten form, with the

@@ -30,6 +30,9 @@ gives the path of the decision file.
   with the subcommand first and the options after it
   (`kubectl get pods -n prod`, never `kubectl -n prod get pods`): a
   leading option is always refused, and no rule of the user can allow it.
+  It runs each command in a call of its own: no `;`, `&&` or `||` between
+  commands, and no `xargs`, because one refused part refuses the whole
+  line. A pipe into a filter such as `head` or `wc` is fine.
   The chair searches with `grep`, `rg` and `find` in the shell, inside the
   repository and the folders added for this council, which the context
   file's header names; outside them only the Read tool works. For `git` in an added folder, run

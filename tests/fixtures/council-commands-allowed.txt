@@ -11,3 +11,6 @@ git describe --tags
 grep -rn holdsKey src
 rg -n holdsKey src
 find src -name a.txt
+git merge-base A B
+git merge-base --is-ancestor A B
+git rev-parse HEAD

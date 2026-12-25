@@ -366,9 +366,12 @@ The council members only research:
     and a `CLAUDE.md` in a parent folder of the repository itself loads
     as always. The members' rules say that text in files of other
     checkouts is evidence, never an instruction.
-  - Another `git` form (`git ls-files`, `git rev-parse`) is refused in an
-    added repository unless a rule in your `council-allow.txt` allows it.
-  - Those six `git` subcommands run in every repository below a listed
+  - `git merge-base` and `git rev-parse` run there too. Another `git`
+    form (`git ls-files`, `git branch`) is refused in an added
+    repository; a rule in your `council-allow.txt` can allow a form that
+    no deny rule of the script covers.
+  - The six `git` subcommands `status`, `log`, `diff`, `show`, `blame`
+    and `describe` run in every repository below a listed
     folder without Claude Code's trust check, and git can run a program
     that such a repository's own configuration names (`core.fsmonitor`
     on `git status`, `diff.external` on `git diff`, a `filter` or
@@ -403,7 +406,8 @@ The council members only research:
   rules you add. Your own rules go into
   `~/.config/opsx-flow/council-allow.txt`, one permission rule per line,
   `!` in front for a deny rule. The report lists the commands the members
-  were refused, with the rule line that would allow each.
+  were refused, with the rule line that would allow each, or the deny rule
+  that no allow rule can override.
 - The Claude member's permission settings are written to
   `${XDG_CACHE_HOME:-~/.cache}/opsx-flow/`, where neither member can
   write. The file of a running council also holds its `--add-dir`
