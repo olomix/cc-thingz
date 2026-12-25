@@ -615,21 +615,40 @@ test_abstractions_rules() {
     contains '"Abstractions this change touches"' "$s1"
   assert "step 1 names the four classes" \
     contains '**use it**, **extend it**, **narrow it** or **go around it**' "$s1"
-  assert "step 1 asks for an index task only with an index" \
-    contains 'only when the project has an index (a `docs/architecture.md` with a `## Index` section)' "$s1"
+  assert "step 1 asks for an index task only when the lookup finds an index" \
+    contains 'only when the project has an index, which is when the `entries` command of "The architecture index" (see The brief) exits 0' "$s1"
+  assert "step 1 asks for no index task without an index" \
+    contains 'When the command exits 2, ask for no such task' "$s1"
+  assert "step 1 names a failed lookup" \
+    contains 'When it exits with another status, ask for none and name the failure in the Report' "$s1"
   assert "step 1 creates no index" contains 'Create no index yourself' "$s1"
   assert "step 2 records the base" contains 'Record the base of the implementation in the brief' "$s2"
 
   # The index in a scope.
-  assert "an index is a section" \
-    contains 'A project has an index when `docs/architecture.md` has a `## Index` section' "$brief"
+  assert "the driver reads the index with the script" \
+    contains "\${CLAUDE_PLUGIN_ROOT}/scripts/architecture-index.sh -C <repository root> entries" "$brief"
+  assert "the driver does not read the index by hand" \
+    contains 'Do not read `docs/architecture.md` by hand in its place' "$brief"
+  assert "the old instruction to read the index is gone" lacks 'Read the index yourself' "$brief"
+  assert "status 0 means an index" contains '**Status 0:** the project has an index' "$brief"
+  assert "an empty path matches nothing" \
+    contains 'A line with an empty path is an entry with no usable location: it matches nothing' "$brief"
+  assert "a location matches in both directions" \
+    contains 'the entries whose paths contain, or are contained in, a path the change touches' "$brief"
+  assert "the file is named also without a matching entry" \
+    contains 'Name the file also when no entry matches' "$brief"
+  assert "status 2 means no index, for an absent file and for a document without the section" \
+    contains '**Status 2:** the project has no index: the file is absent, or it is a document with no `## Index` section' "$brief"
+  assert "no index is no trouble" contains 'no trouble. Add nothing to the scope and go on' "$brief"
+  assert "another status is a failed lookup, not a missing index" \
+    contains 'name the failure in the Report in place of "no index"' "$brief"
   assert "a moved file's old path counts" contains 'git diff --no-renames --name-only' "$brief"
   assert "a plan takes its paths from the artifacts" \
     contains 'For a spec review round take them from the paths that the artifacts name' "$brief"
   assert "the scope of a plan names the design's list" \
-    contains 'also names the section "Abstractions this change touches" of `design.md`' "$brief"
+    contains 'also names the section "Abstractions this change touches" of `design.md`, with or without an index' "$brief"
   assert "the index is never created" \
-    contains 'never create the file, and never add the section to a document that has none' "$brief"
+    contains 'Never create the file, and never add the section to a document that has none' "$brief"
   assert "the brief keeps the base" contains '6. **The base**' "$brief"
   assert "the brief keeps the two records" \
     contains 'for each abstractions round, the commit it reviewed and the head after its triage' "$brief"
@@ -754,6 +773,8 @@ test_abstractions_rules() {
   # The report.
   assert "the report says once that there was no index" \
     contains 'No index in `docs/architecture.md`: abstractions were found by search.' "$report"
+  assert "the report names a failed lookup of the index" \
+    contains 'When the lookup of the index failed, name the failure and do not say that there was no index' "$report"
   assert "the report lists index drift" contains 'List under "Index drift"' "$report"
   assert "the report counts the two kinds of round" \
     contains 'count the abstractions rounds and the rounds of the loop separately' "$report"
