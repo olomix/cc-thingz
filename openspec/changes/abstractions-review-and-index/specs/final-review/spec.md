@@ -9,14 +9,19 @@ reviews, which findings start another round, and when the loop ends.
 ## ADDED Requirements
 
 ### Requirement: The final review is an abstractions round and then a loop
-The final review SHALL run the abstractions round first, triage and fix its
-findings, and then run the review loop by the loop mode of the revmux
-skill. The loop SHALL run with the user's ordinary revmux configuration and
-the profiles the revmux skill chooses.
+When an abstractions round is due at the entry into the final review, the
+driver SHALL run it first and triage and fix its findings. It SHALL then
+run the review loop by the loop mode of the revmux skill, with the user's
+ordinary revmux configuration and the profiles the revmux skill chooses,
+and SHALL run no abstractions round between the rounds of the loop.
 
 #### Scenario: The order
-- **WHEN** the driver starts the final review
+- **WHEN** the driver starts the final review for the first time in a run
 - **THEN** the abstractions round and the triage of its findings come before the first round of the loop
+
+#### Scenario: No round between the rounds of the loop
+- **WHEN** a fix of the loop's second round adds a bypass
+- **THEN** the third round of the loop runs next, and the abstractions round waits until the loop ends
 
 #### Scenario: The loop keeps its own configuration
 - **WHEN** the driver starts a round of the loop
@@ -119,9 +124,10 @@ the place of loop mode's own rule to stop at a degraded round.
 - **THEN** the driver runs that round again and does not count it
 
 ### Requirement: Fixes of the final review go back through verification
-When the final review committed a fix, the driver SHALL run the
-verification step again. The driver SHALL NOT run the final review again
-only because that verification passed with no commit.
+When the final review committed a fix, in its loop or in any abstractions
+round, the driver SHALL run the verification step again. If any pass of
+that verification committed, the final review SHALL run again, with a new
+count for its loop. If none did, the run SHALL end.
 
 #### Scenario: The loop committed
 - **WHEN** the abstractions round or a round of the loop led to a commit
@@ -134,3 +140,7 @@ only because that verification passed with no commit.
 #### Scenario: The verification commits a fix
 - **WHEN** that verification commits a fix
 - **THEN** the driver runs the final review again
+
+#### Scenario: A fix in the first pass of the verification, a clean second pass
+- **WHEN** the first pass of that verification commits a fix and its second pass commits nothing
+- **THEN** the driver still runs the final review again, because a pass of the cycle committed

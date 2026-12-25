@@ -207,65 +207,106 @@ round of a shipped profile".
 
 ### D5. Steps 10 to 12
 
-10. **Final review.** Two parts, in this order.
-    - *The abstractions round.* One round with
+Decided by the council (Q10): the repeated abstractions round stays after
+the loop, and a gating fix it leads to goes back through the loop.
+
+10. **Final review.** Two parts.
+    - *The abstractions round*, at each entry into the final review, when
+      none ran yet in this run or when the commits since the recorded
+      post-triage head qualify under the rerun rule below. Otherwise the
+      loop starts at once. One round with
       `--profile=opsx-impl-abstractions` in the revmux task
-      `<change>-abstractions`. Its scope is the whole implementation. The
-      findings are triaged with the rules of D7 and the fixes are
-      committed. The brief records the commit the round reviewed.
+      `<change>-abstractions`; its scope is the whole implementation the
+      first time, and every commit since the post-triage head later.
     - *The loop.* The revmux skill's loop mode over the whole
       implementation, in the revmux task `<change>`, with the user's
       ordinary configuration. Its rules decide the scope of each round
       (cumulative), which findings start a round (critical and major), the
       profile of a later round, the batch rule for findings in executed
       text, and the end (clean round, repeated finding, five rounds, fixes
-      that grow the change).
+      that grow the change). No abstractions round runs between its rounds.
+11. **Triage** of every round, of the loop and of every abstractions round
+    wherever it runs, follows the Triage section: an obvious finding is
+    fixed, another gets a decision before the next round. This replaces
+    loop mode's own "no questions until it stops": a council is how this
+    flow keeps the loop automatic. Minors of the last round are fixed when
+    accepted, and start no round. Strict validation runs before a commit
+    that edits an artifact.
+12. **After the loop ends.** After every end of the loop, the clean one and
+    the stops alike, the driver tests the range since the post-triage head
+    with the rerun rule. When the end asked the user, it does so after the
+    answer, and only if the run goes on. If the range qualifies, one
+    abstractions round runs over all commits of that range, step 11
+    triages it, and the two records are written again. Then:
+    - *The loop ended clean and below five rounds.* A fix of a gating
+      finding of that abstractions round is a gating fix like any other:
+      loop mode resumes with the next round of the same count, cumulative
+      from the base, with all its rules. When the loop ends again, step 12
+      is done again. Accepted minors are fixed and start no round.
+    - *No loop round is left* (the fifth round, a repeated finding, fixes
+      that grew the change, or the confirming round of the executed-text
+      batch): for a gating finding of that abstractions round the driver
+      edits nothing and asks the user, not the council: fix it, with
+      verification as the only check; leave it, recorded as open in the
+      brief and the Report, and for a bypass that stays also in the
+      design's list as "go around it" with the reason; or stop the run.
+    - If the final review committed anything, in the loop or in any
+      abstractions round, go to step 7. The driver tracks whether any pass
+      of the verification cycle (steps 7 to 9) after the final review
+      committed. If one did, the final review runs again from step 10,
+      with a new count for the loop. If none did, go to step 13.
 
-    The driver names both task ids itself in every revmux command. The
-    revmux skill otherwise matches a task by its branch, and both tasks are
-    on one branch: the task file of `<change>-abstractions` therefore gets
-    no `branch` line.
+**Two records.** After every abstractions round the brief keeps two
+commits: the commit the round reviewed, and the head after the triage of
+that round committed its fixes (the same commit when it committed
+nothing). The rerun test and the scope of the next abstractions round use
+the second. So the fixes of a round never fire the rerun for themselves.
 
-    **The base.** "The whole implementation" is the diff from the base of
-    the implementation: the merge base of the branch and the long-lived
-    branch it came from, or, for work on a long-lived branch, the parent of
-    the change's first commit
-    (`git log --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`,
-    then its parent). Step 2 records it in the brief; a run that starts
-    later reads it there or derives it by that rule. It takes the place of
-    loop mode's "starting commit" for the scope. The start commit of the
-    run stays what it is today: the undo point.
+**The rerun rule.** The range qualifies when a commit in it changes a
+shared abstraction's contract, or adds, removes or changes a use or a
+bypass of one. The driver reads that from the diff: a file that an index
+entry locates, a call that an earlier abstractions round cited, a new
+direct call to something an existing abstraction wraps, or a removed or
+changed call to an existing shared abstraction. When it cannot rule it
+out, the range qualifies: one round costs minutes. A re-entry after a
+verification fix that touches no abstraction therefore runs no
+abstractions round.
 
-    **What gates.** A finding gates when it is critical or major, the
-    triage does not reject it, and no exclusion of the scope covers it.
-    A round whose only majors are rejected or excluded is a clean round.
+**The bound.** Every repeat of step 12 that leads to a new loop round uses
+one of the five, so one pass through the final review has at most five
+abstractions rounds after the entry round. The usual case is one. The
+cost that the council accepted: a one-line bypass that a round-4 fix adds
+is batched until after the loop; after a clean fifth round no loop round is
+left for its fix, and the user is asked.
 
-    **The end comes first.** The end conditions are tested before any fix
-    for that round's gating findings: a repeated gating finding with a
-    count that did not fall, the fifth round, and fixes that grew the
-    change end the loop with a question to the user, also where "Recurring
-    findings" would try a different fix. The batch rule for executed text
-    is inside the cap: its confirming round is one of the five; in the
-    fifth round there is none; a confirming round that returns a gating
-    finding ends the loop with a question. A degraded round is run again
-    and not counted, in place of loop mode's rule to stop on it.
-11. **Triage** inside both parts follows the Triage section: an obvious
-    finding is fixed, another gets a decision before the next round. This
-    replaces loop mode's own "no questions until it stops": a council is
-    how this flow keeps the loop automatic. Minors of the last round are
-    fixed when accepted, and start no round. Strict validation runs before
-    a commit that edits an artifact.
-12. **After the final review.** If a fix since the recorded commit changed
-    a shared abstraction's contract, or a use or a bypass of one, run one
-    abstractions round over all commits since the record and record the
-    new commit. If the final review committed anything, go to step 7. When
-    that verification commits nothing, go to step 13: the head commit is
-    the one the last round reviewed.
+The driver names both task ids itself in every revmux command. The revmux
+skill otherwise matches a task by its branch, and both tasks are on one
+branch: the task file of `<change>-abstractions` therefore gets no
+`branch` line.
 
-The driver decides "changed a use or a bypass" from the fix diff: a file
-that an index entry locates, a call that the first abstractions round
-cited, or a new direct call to something an existing abstraction wraps.
-When it cannot tell, it runs the round: one round costs minutes.
+**The base.** "The whole implementation" is the diff from the base of the
+implementation: the merge base of the branch and the long-lived branch it
+came from, or, for work on a long-lived branch, the parent of the change's
+first commit
+(`git log --diff-filter=A --format=%H -- openspec/changes/<change>/proposal.md`,
+then its parent). Step 2 records it in the brief; a run that starts later
+reads it there or derives it by that rule. It takes the place of loop
+mode's "starting commit" for the scope. The start commit of the run stays
+what it is today: the undo point.
+
+**What gates.** A finding gates when it is critical or major, the triage
+does not reject it, and no exclusion of the scope covers it. A round whose
+only majors are rejected or excluded is a clean round.
+
+**The end comes first.** The end conditions are tested before any fix for
+that round's gating findings: a repeated gating finding with a count that
+did not fall, the fifth round, and fixes that grew the change end the loop
+with a question to the user, also where "Recurring findings" would try a
+different fix. The batch rule for executed text is inside the cap: its
+confirming round is one of the five; in the fifth round there is none; a
+confirming round that returns a gating finding ends the loop with a
+question. A degraded round is run again and not counted, in place of loop
+mode's rule to stop on it.
 
 Alternatives:
 
@@ -274,8 +315,15 @@ Alternatives:
   Rejected; the user decided this.
 - *The abstractions lens inside the loop's profiles.* Needs copies of stock
   profiles (D3). Rejected.
-- *The abstractions round after the loop.* Its fixes would then need the
-  loop again. Rejected.
+- *An abstractions round before every later round of the loop.* With the
+  liberal trigger it can cost one such round per loop round, and it reviews
+  fixes one by one where one round for all of them does. Rejected by the
+  council.
+- *The repeated round after the loop with verification as its only check.*
+  A code fix would ship that no stock round saw. Rejected by the council.
+- *No repeated round.* The stock lenses do not search for existing
+  abstractions, so a bypass that a fix adds would pass. Rejected by the
+  council.
 
 ### D6. What a round reads from the index
 
@@ -321,9 +369,41 @@ it is an edit of the code.
   a supported contract; the removal takes the part's tests and
   documentation with it;
 - "extend it", "go around it" and every doubtful case are non-obvious;
-- a refactor that only this change needs becomes tasks before the tasks
-  that use it; a refactor beyond the change is a question to the user
-  before step 6, and a council's decision does not authorize it.
+- before apply, a refactor that only this change needs becomes tasks
+  before the tasks that use it; a refactor beyond the change is a question
+  to the user before step 6, and a council's decision does not authorize
+  it.
+
+After apply, in an abstractions round of the final review, every task is
+checked and "before step 6" is past. Decided by the council (Q11):
+
+- **In place.** A decision to extend that serves only this change is
+  implemented as the fix of the finding: the extension and the replacement
+  as one fix, with tests that fail on the old code. The same commit adds
+  the matching tasks to `tasks.md`, already checked, before the tasks that
+  use the extension; updates the design's list of abstractions; updates
+  the index entry when the project has an index, and creates neither the
+  file nor the section; updates the delta specs when the fix changes
+  behavior they describe. Strict validation runs before the commit. The
+  run never goes back to step 6 for it: steps 8 and 11 already fix in place
+  and update the artifacts in the same commit.
+- **Gating by severity.** The fix gates as its finding does (D5). After
+  the entry round the loop follows anyway. After a later round, a critical
+  or major finding follows step 12; a minor alone schedules no round, and
+  verification is the check of its fix. An extension is not gating by
+  itself: `minor` never gates in loop mode, and a second gating test would
+  stop the run at the cap for a minor.
+- **The question says what will review the fix.** When an "extend it"
+  finding comes from an abstractions round after the loop, the question
+  states it: "a round of the loop" (a gating finding after a clean exit
+  below five); "verification only" (a minor alone, or no loop round
+  left); or "it depends on a decision that is still open", when another
+  gating finding of the same batch is undecided. The decider can then
+  weigh "extend" against "go around it" with that fact.
+- **A refactor beyond the change.** The driver asks the user at once, not
+  the council: leave the bypass and record it in `design.md` as "go around
+  it" with the reason; do the refactor in this change, carried out as "in
+  place" above; or stop the run.
 
 ### D8. What the propose step asks for
 

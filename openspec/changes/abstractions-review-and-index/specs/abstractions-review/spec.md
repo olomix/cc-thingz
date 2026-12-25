@@ -91,10 +91,10 @@ Both reviewers of the profile `opsx-spec` SHALL carry the lens
 ### Requirement: The final review starts with an abstractions round
 The plugin SHALL ship a profile `opsx-impl-abstractions` with two reviewers
 on two model vendors, each with the lens `opsx-abstractions` only, with
-both stages set, and with a severity bar of its own. Before the review loop
-of the final review the driver SHALL run one revmux round with that profile
-over the whole implementation, in a revmux task of its own that the loop
-never uses.
+both stages set, and with a severity bar of its own. At the first entry
+into the final review of a run the driver SHALL run one revmux round with
+that profile over the whole implementation, before the review loop, in a
+revmux task of its own that the loop never uses.
 
 #### Scenario: The profile
 - **WHEN** the shipped prompt tree is read
@@ -128,19 +128,28 @@ list of immaterial or pre-existing findings.
 - **THEN** the driver leaves it out of the triage
 
 ### Requirement: The abstractions round runs again only for a relevant fix
-After the first abstractions round the driver SHALL record the commit it
-reviewed in the brief. It SHALL run the round again, once for all commits
-since that record, only when a later fix of the run changes a shared
-abstraction's contract, or adds, removes or changes a use or a bypass of
-one, or when the driver cannot rule that out.
+After every abstractions round the driver SHALL record in the brief the
+commit the round reviewed and the head after the triage of that round. At
+each later entry into the final review and after each end of its loop, it
+SHALL run the round again, once for all commits since that head, only when
+one of them changes a shared abstraction's contract, or adds, removes or
+changes a use or a bypass of one, or when it cannot rule that out.
 
 #### Scenario: A fix that touches no abstraction
-- **WHEN** the fixes of the review loop change no shared abstraction and no use or bypass of one
+- **WHEN** the later fixes of the run, in the loop and in the verification, change no shared abstraction and no use or bypass of one
 - **THEN** the driver runs no second abstractions round
+
+#### Scenario: The round's own fixes
+- **WHEN** the triage of an abstractions round commits a replacement of a bypass
+- **THEN** that commit is before the recorded head, and does not by itself start another abstractions round
+
+#### Scenario: A verification fix that touches no abstraction
+- **WHEN** the verification after the final review commits a fix that touches no abstraction, and the final review runs again
+- **THEN** it starts with the loop and runs no abstractions round
 
 #### Scenario: A fix adds a bypass
 - **WHEN** a fix of the review loop adds a direct call beside an existing abstraction
-- **THEN** the driver runs one abstractions round whose scope is every commit since the recorded one, and records the new commit
+- **THEN** after the loop ends the driver runs one abstractions round whose scope is every commit since the recorded head, and writes both records again
 
 #### Scenario: A fix removes a use
 - **WHEN** a fix deletes a call to an existing shared abstraction and puts nothing in its place
@@ -153,6 +162,40 @@ one, or when the driver cannot rule that out.
 #### Scenario: Several fixes
 - **WHEN** several fix commits since the record qualify
 - **THEN** the driver runs one round for all of them, not one for each
+
+### Requirement: A gating fix of a later abstractions round goes back through the loop
+When an abstractions round that ran after the loop leads to a fix of a
+critical or major finding, and the loop ended at a round with no gating
+finding below its fifth round, the loop SHALL resume with its next round.
+Accepted minor findings of such a round SHALL be fixed and SHALL start no
+round. Step 11's triage SHALL apply to every abstractions round.
+
+#### Scenario: A major after a clean loop
+- **WHEN** the loop ended clean after its second round, and the abstractions round after it leads to a fix of a major finding
+- **THEN** the loop runs its third round over the whole implementation, and the test for an abstractions round is made again when it ends
+
+#### Scenario: Minors only
+- **WHEN** that abstractions round returns only minor findings
+- **THEN** the driver fixes the accepted ones and starts no round of the loop
+
+### Requirement: With no loop round left, the user decides a gating abstraction finding
+When the loop ended at its fifth round, at a repeated finding, at fixes that
+grew the change, or at the confirming round of the executed-text batch, the
+abstractions round after it SHALL still run when the range qualifies. For a
+critical or major finding of it the driver SHALL edit nothing and SHALL ask
+the user, not the council.
+
+#### Scenario: After the fifth round
+- **WHEN** the loop ended at its fifth round and the abstractions round after it returns a major finding
+- **THEN** the driver asks the user, with these options: fix it with verification as the only check, leave it and record it as open, or stop the run
+
+#### Scenario: The finding is left
+- **WHEN** the user chooses to leave a bypass
+- **THEN** the brief and the report list it as open, and the design's list records it as "go around it" with the reason
+
+#### Scenario: A stop that asked the user
+- **WHEN** the loop's end asked the user and the user stops the run
+- **THEN** no abstractions round runs
 
 ### Requirement: An abstraction fix is automatic only when it changes nothing else
 The driver SHALL make a fix for a "use it" finding without a decision only
@@ -195,21 +238,63 @@ those rounds is, also when the conditions hold.
 ### Requirement: Every other abstraction finding is decided
 A finding of the class "extend it" or "go around it", and every finding
 that fails the tests for an automatic fix, SHALL go to the council, or to
-the user where no council can run. A refactor that only this change needs
-SHALL become tasks of the change. A refactor that serves more than this
-change SHALL stop the run before apply with a question to the user.
+the user where no council can run. Before apply, a refactor that only this
+change needs SHALL become tasks of the change, and a refactor that serves
+more than this change SHALL be a question to the user before apply.
 
 #### Scenario: An extension is needed
 - **WHEN** a finding says the abstraction lacks something the change needs
 - **THEN** the driver puts the question to the council or the user and edits nothing before the decision
 
-#### Scenario: A prerequisite refactor in scope
-- **WHEN** the decision is to extend an abstraction and the extension serves only this change
+#### Scenario: A prerequisite refactor in scope, before apply
+- **WHEN** the spec review leads to a decision to extend an abstraction and the extension serves only this change
 - **THEN** the extension becomes tasks of the change, before the tasks that use it
 
-#### Scenario: An independent refactor
-- **WHEN** the decision needs a refactor that goes beyond what the change asks for
+#### Scenario: An independent refactor, before apply
+- **WHEN** the spec review leads to a decision that needs a refactor beyond what the change asks for
 - **THEN** the driver asks the user before the apply step and the council does not authorize it
+
+### Requirement: After apply an extension is made as the fix of its finding
+In an abstractions round of the final review, a decision to extend an
+abstraction that serves only this change SHALL be carried out as one fix,
+with tests that fail on the old code. The same commit SHALL add the
+matching tasks to `tasks.md` as done, and SHALL update the design's list,
+the delta specs where behavior changes, and the index entry when the
+project has an index. The run SHALL NOT go back to the apply step for it.
+
+#### Scenario: An extension after apply
+- **WHEN** the council decides, in the final review, to extend a cache helper and use it
+- **THEN** one commit holds the extension, the replacement, their tests, the added tasks marked done, and the updated list in `design.md`
+
+#### Scenario: The fix gates as its finding does
+- **WHEN** the finding behind the extension was minor and came from an abstractions round after the loop
+- **THEN** the fix starts no round of the loop, and the verification step is its check
+
+#### Scenario: A refactor beyond the change, after apply
+- **WHEN** the decision needs a refactor that goes beyond what the change asks for
+- **THEN** the driver asks the user at once, not the council, with these options: leave the bypass and record it as "go around it" with the reason, do the refactor in this change, or stop the run
+
+#### Scenario: A project without an index
+- **WHEN** the project has no index
+- **THEN** the commit of the extension creates no `docs/architecture.md` and no `## Index` section
+
+### Requirement: The question says what will review an extension
+When an "extend it" finding comes from an abstractions round that ran after
+the loop, the question to the council or the user SHALL say what will
+review the fix: a round of the loop, verification only, or that it depends
+on a decision that is still open.
+
+#### Scenario: A minor finding after the loop
+- **WHEN** the finding is minor and no gating finding of the same batch is open
+- **THEN** the question says that verification is the only check of the fix
+
+#### Scenario: A major finding after a clean loop
+- **WHEN** the finding is major and the loop ended clean below five rounds
+- **THEN** the question says that a round of the loop reviews the fix
+
+#### Scenario: Another gating finding is undecided
+- **WHEN** the finding is minor and another, gating finding of the same batch is not decided yet
+- **THEN** the question says that the review of the fix depends on that decision
 
 ### Requirement: The design lists the abstractions the change touches
 The driver SHALL ask the proposer to list in `design.md` every existing
