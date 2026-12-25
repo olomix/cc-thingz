@@ -110,7 +110,7 @@ claude_settings() {
 
 # Print the absolute path of folder $1 with symbolic links resolved.
 physical() {
-  (cd "$1" 2>/dev/null && pwd -P)
+  (cd "$1" && pwd -P)
 }
 
 # Print the folders of the user's own list, one physical path per line. A
@@ -128,7 +128,7 @@ user_dirs() {
     # Only this form is expanded: the file is data, never shell text.
     # shellcheck disable=SC2088  # a literal "~/" in the file is the match
     [[ $line == '~/'* ]] && line=$HOME/${line#'~/'}
-    if [[ $line != /* ]] || ! dir=$(physical "$line"); then
+    if [[ $line != /* ]] || ! dir=$(physical "$line" 2>/dev/null); then
       echo "council: skipped a line of $file that is not an absolute path of an existing folder: $line" >&2
       continue
     fi

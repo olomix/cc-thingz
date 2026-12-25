@@ -74,6 +74,10 @@ status_of() {
 # points council.sh at the fakes.
 make_sandbox() {
   SANDBOX="$(mktemp -d)"
+  # No test may read the user's own configuration, git's included.
+  export HOME="$SANDBOX/home" XDG_CONFIG_HOME="$SANDBOX/config"
+  unset GIT_CONFIG_GLOBAL
+  mkdir -p "$HOME" "$XDG_CONFIG_HOME"
   REPO="$SANDBOX/repo"
   mkdir -p "$REPO/.opsx-flow" "$REPO/src" "$SANDBOX/agterm"
   git -C "$REPO" init -q
@@ -92,10 +96,7 @@ make_sandbox() {
   export AGTERM_ENABLED=1 AGTERM_SESSION_ID=DRIVER AGTERM_WINDOW_ID=WINDOW
   export COUNCIL_POLL=0.1 COUNCIL_HANDSHAKE_TIMEOUT=2 COUNCIL_ALLOW_FILE="$SANDBOX/own-allow.txt"
   export XDG_CACHE_HOME="$SANDBOX/cache"
-  # No test may read the user's own configuration.
-  export HOME="$SANDBOX/home" XDG_CONFIG_HOME="$SANDBOX/config"
   export COUNCIL_DIRS_FILE="$SANDBOX/own-dirs.txt"
-  mkdir -p "$HOME" "$XDG_CONFIG_HOME"
   unset CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
     FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL
 }
@@ -296,6 +297,10 @@ test_settings() {
     jq_ok '.permissions.allow | index("Bash(gcloud compute instances list*)")' <<<"$json"
   assert "the user's own deny rule is added" \
     jq_ok '.permissions.deny | index("Bash(gcloud secrets *)")' <<<"$json"
+  local missing_err missing_rc=0
+  missing_err="$("$COUNCIL" settings "$SANDBOX/no-such-repo" 2>&1 >/dev/null)" || missing_rc=$?
+  assert_eq "settings fails for a repository folder that does not exist" "1" "$missing_rc"
+  assert "that failure names the folder" contains "$SANDBOX/no-such-repo" "$missing_err"
   assert "comments are not rules" \
     jq_ok '[.permissions.allow[], .permissions.deny[]] | all(startswith("#") | not)' <<<"$json"
   rm -rf "$SANDBOX"

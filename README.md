@@ -340,16 +340,17 @@ The council members only research:
   the repository only: a write in an extra folder is not detected.
 - Extra folders. `${XDG_CONFIG_HOME:-~/.config}/opsx-flow/council-dirs.txt`
   lists folders that every council can search, one absolute path per
-  line; `~/` is your home folder, `#` starts a comment, and a line that
-  is no existing folder is skipped with a warning. The run adds more for
+  line; `~/` is your home folder, a line that starts with `#` is a
+  comment, and a line that is no existing folder is skipped with a
+  warning. The run adds more for
   one council with `council.sh start --add-dir`. A root such as `~/src`
   covers every checkout below it. What to know before you list one:
   - The folders become working directories of the Claude member through
     `permissions.additionalDirectories` in its settings, not through
     `claude --add-dir`. Checked with a real Claude Code 2.1.358 run: it
-    can search there and run the `git` subcommands that have an allow
-    rule (status, log, diff, show, blame, describe), also in a nested
-    repository and through a symbolic link to the folder; a skill, a
+    can search there, also through a symbolic link to the folder, and
+    `git log` and `git status` ran in a nested repository (the same
+    allow rules cover `diff`, `show`, `blame` and `describe`); a skill, a
     command and an agent in the folder's `.claude/`, a skill of a nested
     repository and a nested `CLAUDE.md` were not loaded; and an
     interactive start showed no trust prompt. Other versions can differ,

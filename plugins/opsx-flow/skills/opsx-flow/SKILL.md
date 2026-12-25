@@ -201,9 +201,16 @@ Only triage questions go to the council. The branch question, a blocked
 task and the troubles in "Keep going" stay with the user.
 
 1. **Write the context file** `.opsx-flow/<change>.council-<N>.md`, N being
-   the batch number. Header: the change, the repo root, the batch number and
+   the batch number. Header: the change, the repo root, the batch number,
    the absolute path of the decision file,
-   `.opsx-flow/<change>.council-<N>.decision.md`. Then the brief, items 1–5
+   `.opsx-flow/<change>.council-<N>.decision.md`, and a line "Folders the
+   chair can search" with the council's folder list. For a batch that
+   starts a council, build that list now, before the hand-over: every
+   checkout a question names, which step 2 passes as `--add-dir`, then
+   the user's folders, read once with `council.sh settings <repo root>`
+   (`permissions.additionalDirectories`); record the list in the brief.
+   For a later batch of a running session, write the recorded list: a
+   session's folders are fixed when it starts. Then the brief, items 1–5
    in full. Then every queued question under its ID, written as for the
    user (Context, Example workflow, Options, your recommendation), and for
    a recurring finding each fix tried and why it failed. Put a question
@@ -222,14 +229,11 @@ task and the troubles in "Keep going" stay with the user.
    `council-dirs.txt` may already cover it: a folder given twice counts
    once. Outside the repo and the added folders the chair can read single
    files and cannot search.
-   Before `start`, read the user's folders once with
-   `council.sh settings <repo root>` (`permissions.additionalDirectories`).
-   `start` prints the session and pane ids; record them in the brief,
-   together with the council's whole folder list: the `--add-dir` folders
-   and the user's. Write that recorded list into the header of the
-   context file of the first batch and of every later batch for that
-   session, as "Folders the chair can search". Read the list again only
-   for a new `start`: a session's folders are fixed when it starts. Later
+   The context file must be complete, its folder line included, before
+   `start` or `send` runs: the members read it at once.
+   `start` prints the session and pane ids; record them in the brief
+   beside the folder list. Read the user's folders again only for a new
+   `start`. Later
    batches reuse that session, so the members keep their context:
    `council.sh send --session <id> --pane <claudePane> --context <absolute path>`.
    Exit 2 from `send` means the session is closed: `start` a new one.
