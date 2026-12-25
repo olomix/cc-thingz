@@ -238,6 +238,10 @@ test_skill() {
     grep -qF 'the folders added for this council' "$SKILL_DIR/council-rules.md"
   assert "the rules explain git's refusal of a bare repository" \
     grep -qF 'Git refuses a bare repository that it finds by itself' "$SKILL_DIR/council-rules.md"
+  assert "the rules tell the chair to run one command in each call" \
+    grep -qF 'It runs each command in a call of its own' "$SKILL_DIR/council-rules.md"
+  assert "the rules say why commands are not joined" \
+    grep -qF 'one refused part refuses the whole' "$SKILL_DIR/council-rules.md"
   assert "council.sh is executable" test -x "$COUNCIL"
   # The repository is public: no home paths in what the plugin ships.
   assert "no home directory paths in the plugin" no_home_paths "$PLUGIN_DIR"

@@ -11,3 +11,6 @@ terraform show plan.out
 terraform state list
 rg -n holdsKey src
 grep -rn holdsKey src
+git merge-base A B
+git merge-base --is-ancestor A B
+git rev-parse HEAD

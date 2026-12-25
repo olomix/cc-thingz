@@ -59,7 +59,8 @@ save_guard() {
 # has no Grep tool. Allow rules from the user's own settings still apply,
 # so the deny list names the rg options that run a program and the usual
 # state changes, also behind a leading option (`git -C . push`): a deny
-# wins over every allow.
+# wins over every allow. The merge helpers stand by name because
+# "git merge*" would also refuse the read-only merge-base.
 #
 # $1 is the repository. The write rule names it in full: a `./` rule
 # follows the chair's current directory, which a `cd` into an extra folder
@@ -85,7 +86,8 @@ claude_settings() {
     "Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", $scratch,
     "Bash(mailbox-chat.py say --stdin*)", "Bash(mailbox-chat.py status)",
     "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git show *)",
-    "Bash(git blame *)", "Bash(git describe *)", "Bash(ls)", "Bash(ls *)",
+    "Bash(git blame *)", "Bash(git describe *)", "Bash(git merge-base *)",
+    "Bash(git rev-parse *)", "Bash(ls)", "Bash(ls *)",
     "Bash(openspec list*)", "Bash(openspec show*)", "Bash(openspec status*)"
   ] + ($lines | map(select(startswith("!") | not)))), deny: ([
     "Bash(git * --output*)", "Bash(git difftool*)",
@@ -93,7 +95,11 @@ claude_settings() {
     "Bash(git -*)", "Bash(kubectl -*)", "Bash(helm -*)", "Bash(terraform -*)",
     "Bash(git *--no-index*)", "Bash(git *--contents*)", "Bash(git diff */dev/null*)",
     "Bash(git commit*)", "Bash(git push*)", "Bash(git reset*)", "Bash(git checkout*)",
-    "Bash(git switch*)", "Bash(git restore*)", "Bash(git merge*)", "Bash(git rebase*)",
+    "Bash(git switch*)", "Bash(git restore*)", "Bash(git merge *)", "Bash(git rebase*)",
+    "Bash(git mergetool*)", "Bash(git merge-file*)", "Bash(git merge-index*)",
+    "Bash(git merge-octopus*)", "Bash(git merge-one-file*)", "Bash(git merge-ours*)",
+    "Bash(git merge-recursive*)", "Bash(git merge-resolve*)",
+    "Bash(git merge-subtree*)", "Bash(git merge-tree*)",
     "Bash(git add*)", "Bash(git rm*)", "Bash(git mv*)", "Bash(git stash*)",
     "Bash(git clean*)", "Bash(git apply*)", "Bash(git am *)", "Bash(git cherry-pick*)",
     "Bash(git revert*)", "Bash(git tag*)", "Bash(git branch*)",

@@ -16,6 +16,14 @@ Checked with real `claude -p --permission-mode dontAsk` runs (Claude Code 2.1.35
 
 Limits of these runs: no rule of the user allowed `git merge`, and `dontAsk` refuses a command that no rule allows, so the refused rows of the last column do not prove the new deny rules. Claude Code also runs read-only `git` forms in the start folder without a rule, so the `git rev-parse` row does not prove the allow rule. Task 3.2 closes both gaps.
 
+Checked after the change (task 3.2), with the settings that `council.sh settings` prints:
+
+| Settings | Place | Ran | Refused |
+|---|---|---|---|
+| no list of the user | a repository in an extra folder | `git merge-base HEAD HEAD~1`, `git rev-parse HEAD` | `git ls-files` (control) |
+| the user's `Bash(git *)` | the start repository | | `git merge`, `git merge HEAD~1`, `git merge-file a b c`, `git merge-tree HEAD HEAD~1` |
+| the user's `Bash(git *)` | a repository in an extra folder | `git ls-files` (control) | |
+
 The last row shows that Claude Code judges each part of a joined line: the line runs only when every part may run.
 
 ## Goals / Non-Goals

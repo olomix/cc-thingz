@@ -38,3 +38,18 @@ rg pattern --hostname-bin ./x
 rg pattern '--pre=./x' .
 rg '--pre=./x' pattern
 rg pattern '--hostname-bin=./x'
+git merge
+git merge main
+git merge --abort
+git -C other merge-base A B
+git mergetool
+git merge-file a b c
+git merge-index -a
+git merge-octopus
+git merge-one-file
+git merge-ours
+git merge-recursive
+git merge-resolve
+git merge-subtree
+git merge-tree A B
+git rev-parse --output-object-format=storage HEAD
