@@ -164,7 +164,7 @@ were changes" test below is "did that step or loop commit".
    fix then lands on top of this commit, so the history keeps the proposal
    as it was first written. Record the base of the implementation in the
    brief (see The base of the implementation).
-3. **Spec review.** Run `revmux:revmux` in the overlay (watch) form over
+3. **Spec review.** Run `revmux:revmux` in watch mode (see Watch mode) over
    the change directory `openspec/changes/<change>/`. Goal of the round:
    do the artifacts deliver the original prompt and the explore answers;
    are proposal, specs, design and tasks consistent with each other;
@@ -238,11 +238,12 @@ were changes" test below is "did that step or loop commit".
       the commits since the recorded post-triage head qualify under the
       rerun rule of step 12. Otherwise start the loop at once. It is one
       revmux round of the shipped profile `opsx-impl-abstractions` (see
-      The prompt tree), in the revmux task `<change>-abstractions`. Its
+      The prompt tree), in watch mode (see Watch mode), in the revmux
+      task `<change>-abstractions`. Its
       scope is the whole implementation the first time, and every commit
       since the post-triage head later. Triage it (step 11) before the
       loop starts.
-    - **The loop.** Run `revmux:revmux` in the overlay form, loop mode
+    - **The loop.** Run `revmux:revmux` in watch mode, loop mode
       (its `references/loop.md`), in the revmux task `<change>`, with the
       user's ordinary revmux configuration. Loop mode's rules decide the
       scope of each round (cumulative, from the base, with every exclusion
@@ -773,6 +774,40 @@ its fix. Check the fix history in the brief on every triage.
 - **Second return:** the fix needs a decision. Make it a non-obvious
   question: show each fix tried and why it failed, and offer the options.
 
+## Watch mode
+
+Run every revmux round of this flow, reruns included, in the revmux
+skill's overlay form, so that the user can watch the reviewers. This skill
+is the request to watch: the revmux skill's headless default does not
+apply here. The overlay works in agterm, in Rex and in the other terminals
+that the revmux skill lists. Never go headless because of the terminal's
+name.
+
+Start the revmux skill's launcher through this plugin's wrapper, with the
+absolute path of that skill's `scripts/launch-revmux.sh` first:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/watch-review.sh" <launch-revmux.sh> --task <id> --run <name> [any revmux flag]
+```
+
+The wrapper gives the launcher the variables that it needs in Rex, and
+changes nothing in agterm. Exit codes and output are the launcher's.
+
+When the launcher exits 3 and the round's archive has no `findings.json`:
+
+1. Read the launcher's stderr. Correct the cause that it names, then run
+   the wrapper again.
+2. If it names no cause, run the wrapper once more. Inside agterm set
+   `REVMUX_AGTERM_PERCENT=80` for that run: it asks for the floating panel
+   in place of the overlay on one pane.
+3. If that also fails, run this one round headless (`--no-tui`). Tell the
+   user at once that the round has no window, quote the launcher's error,
+   and give the `tail -f` command for the log. Name the round in the
+   Report too.
+
+Try watch mode first again in the next round: one failure does not make
+the rest of the run headless.
+
 ## Review timeout
 
 revmux stops a reviewer after its hard timeout, 20 minutes by default,
@@ -815,7 +850,7 @@ user says stop. Handle trouble and continue:
 | A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer |
 | A round of a shipped profile is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
 | A check of "The prompt tree" fails | Start no round. Ask the user and name the cause |
-| The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise run the launcher again |
+| The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise do the steps in Watch mode |
 | revmux is not installed (exit 127) | Ask the user; the review steps cannot run without it |
 | Tests or linters fail after a fix | Find the cause and fix again, the same as a recurring finding |
 | The council fails to start or to answer | See the table in Council |

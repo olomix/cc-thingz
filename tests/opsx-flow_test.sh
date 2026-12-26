@@ -12,6 +12,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PLUGIN_DIR="$REPO_ROOT/plugins/opsx-flow"
 SKILL_DIR="$PLUGIN_DIR/skills/opsx-flow"
 COUNCIL="$PLUGIN_DIR/scripts/council.sh"
+WATCH="$PLUGIN_DIR/scripts/watch-review.sh"
 MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 FAKE_TOOL="$SCRIPT_DIR/fixtures/fake-council-tool.sh"
 TREE="$PLUGIN_DIR/revmux"
@@ -898,6 +899,63 @@ test_check() {
   rm -rf "$SANDBOX"
 }
 
+# --- Tests: watch mode --------------------------------------------------------
+
+# watch_env [NAME=VALUE]... : what the launcher sees through the wrapper
+# when only these variables, HOME and a system PATH are set.
+watch_env() {
+  env -i HOME="$HOME" PATH=/usr/bin:/bin "$@" "$WATCH" "$SANDBOX/launcher.sh" --task 'a b'
+}
+
+test_watch_review() {
+  make_sandbox
+  local out bin="$SANDBOX/rex bin"
+  cat >"$SANDBOX/launcher.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s|%s|%s|%s|' "${TERM_PROGRAM:-}" "${REX_SESSION:-}" "${AGTERM_SESSION_ID:-}" "$(command -v rex || true)"
+printf '<%s>' "$@"
+exit "${FAKE_EXIT:-0}"
+EOF
+  mkdir -p "$bin"
+  printf '#!/bin/sh\n' >"$bin/rex"
+  chmod +x "$SANDBOX/launcher.sh" "$bin/rex"
+
+  assert_eq "agterm reaches the launcher unchanged" "agterm||S1||<--task><a b>" \
+    "$(watch_env TERM_PROGRAM=agterm AGTERM_SESSION_ID=S1)"
+  out="rex|block:1||$bin/rex|<--task><a b>"
+  assert_eq "a Rex block stands in for the missing session" "$out" \
+    "$(watch_env TERM_PROGRAM=rex REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
+  assert_eq "Rex is found without TERM_PROGRAM" "$out" \
+    "$(watch_env REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
+  assert_eq "a session that Rex did set is kept" "rex|session:1||$bin/rex|<--task><a b>" \
+    "$(watch_env TERM_PROGRAM=rex REX_BLOCK=block:1 REX_SESSION=session:1 REX_BIN_DIR="$bin")"
+  assert_eq "agterm started from a Rex block stays agterm" "agterm||S1||<--task><a b>" \
+    "$(watch_env TERM_PROGRAM=agterm AGTERM_SESSION_ID=S1 REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
+  assert_eq "the launcher's exit status passes through" "1" "$(status_of watch_env FAKE_EXIT=1)"
+  assert_eq "a missing launcher exits 3" "3" "$(status_of "$WATCH" "$SANDBOX/none.sh")"
+  assert_eq "no launcher exits 3" "3" "$(status_of "$WATCH")"
+  rm -rf "$SANDBOX"
+}
+
+# shellcheck disable=SC2016  # the backticks below are Markdown, not shell
+test_watch_rules() {
+  local watch
+  watch="$(section_text 'Watch mode')"
+  assert "the spec review runs in watch mode" contains 'in watch mode (see Watch mode)' "$(step_text 3)"
+  assert "the abstractions round runs in watch mode" \
+    contains 'in watch mode (see Watch mode), in the revmux task `<change>-abstractions`' "$(step_text 10)"
+  assert "the final loop runs in watch mode" \
+    contains 'Run `revmux:revmux` in watch mode, loop mode' "$(step_text 10)"
+  assert "every round is watched" contains 'Run every revmux round of this flow, reruns included' "$watch"
+  assert "watch mode names both terminals" contains 'works in agterm, in Rex' "$watch"
+  assert "the launcher starts through the wrapper" \
+    contains '${CLAUDE_PLUGIN_ROOT}/scripts/watch-review.sh' "$watch"
+  assert "a headless round is reported at once" \
+    contains 'Tell the user at once that the round has no window' "$watch"
+  assert "the next round tries watch mode again" \
+    contains 'Try watch mode first again in the next round' "$watch"
+}
+
 # --- Tests: settings ----------------------------------------------------------
 
 test_settings() {
@@ -1298,6 +1356,8 @@ main() {
   test_bench_setup
   test_bench_report
   test_check
+  test_watch_review
+  test_watch_rules
   test_settings
   test_start
   test_start_failures

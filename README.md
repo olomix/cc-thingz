@@ -472,6 +472,12 @@ round of the final review (below). What to know:
 - `openspec validate --strict` runs before the first round, before apply,
   and before every commit that edits an artifact.
 
+Every review round opens in a window that you can watch, in agterm, in Rex
+and in the other terminals that revmux supports. `scripts/watch-review.sh`
+starts revmux's launcher and gives it the variables that it needs in Rex.
+If the window does not open after a retry, that one round runs without it,
+and the skill tells you so and how to follow the log.
+
 The loop is short. After the first round and its fixes, one recheck runs
 on the fix commits if a major or critical finding was fixed, or if a fix
 changed a requirement, a scenario or the architecture decision. A major or
