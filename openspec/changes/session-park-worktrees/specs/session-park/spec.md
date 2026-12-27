@@ -23,12 +23,17 @@ to the first working directory in the transcript and resume with
 When the last worktree record of the transcript names a worktree directly
 under `<checkout>/.claude/worktrees/`, the entry SHALL change to
 `<checkout>` and resume with `claude --worktree <name> --resume <id>`, where
-`<name>` is the recorded worktree name.
+`<name>` is the recorded worktree name. `claude` SHALL run only when the
+change of directory succeeds.
 
 #### Scenario: Session started in a worktree
 - **WHEN** a session in the worktree `feature-a` of `/work/project` is parked
 - **THEN** the entry holds `cd /work/project`
 - **AND** the entry holds `claude --worktree feature-a --resume <id>`
+
+#### Scenario: Checkout is gone
+- **WHEN** the entry is run and `/work/project` does not exist
+- **THEN** `claude` is not started
 
 #### Scenario: Session moved between worktrees
 - **WHEN** the session started in the worktree `feature-a`, moved to
@@ -46,10 +51,9 @@ under `<checkout>/.claude/worktrees/`, the entry SHALL change to
 
 ### Requirement: Worktree comments
 An entry with `--worktree` SHALL hold a comment with the branch checked out
-in the worktree, or the recorded branch when the worktree cannot be read. It
-SHALL also hold a comment that the command makes a new worktree and resets
-the branch `worktree-<directory name>` when the worktree is gone. The fixed
-comment text SHALL hold no character that is special to an interactive shell.
+in the worktree, or the recorded branch when the directory is not a readable
+worktree or has no branch checked out. It SHALL also hold a comment that the command makes a new worktree and resets
+the branch `worktree-<directory name>` when the worktree is gone.
 
 #### Scenario: Branch changed inside the worktree
 - **WHEN** the record names the branch `worktree-feature-a` and the worktree
@@ -60,13 +64,38 @@ comment text SHALL hold no character that is special to an interactive shell.
 - **WHEN** the worktree directory does not exist
 - **THEN** the branch comment names the recorded branch
 
+#### Scenario: Detached HEAD
+- **WHEN** the worktree has a commit checked out and no branch
+- **THEN** the branch comment names the recorded branch
+
+#### Scenario: Plain directory at the worktree path
+- **WHEN** the worktree path is an ordinary directory inside the checkout
+- **THEN** the branch comment names the recorded branch, not the branch of the
+  checkout
+
 #### Scenario: Reset warning
 - **WHEN** a session in the worktree `feature-a` is parked
 - **THEN** a comment names the branch `worktree-feature-a` as the one that is
   reset when the worktree is gone
 
+### Requirement: Comments are safe to paste
+Interactive shells can run a `#` line. The fixed text of every comment SHALL
+hold only letters, digits, spaces and the characters `#`, `:`, `,`, `.`, `-`,
+`_`, `=` and `/`. Every recorded or read value in a comment SHALL be one
+quoted shell word.
+
+#### Scenario: Fixed comment text
+- **WHEN** a session in a worktree is parked
+- **THEN** the fixed text of its comments holds no quote, parenthesis,
+  semicolon, `$`, backtick, `&`, `|`, `<`, `>`, `*`, `?` or `!`
+
+#### Scenario: Branch with shell syntax
+- **WHEN** the worktree has the branch `topic$(date)` checked out
+- **THEN** the comment holds `'topic$(date)'` in single quotes
+
 ### Requirement: Entry for a session in another git worktree
-When the last worktree record names a worktree outside `.claude/worktrees/`,
+When the last worktree record names a worktree that is not directly under
+`<checkout>/.claude/worktrees/`,
 the entry SHALL change to that worktree and resume with
 `claude --resume <id>`, because `--worktree` cannot name it.
 
@@ -75,17 +104,36 @@ the entry SHALL change to that worktree and resume with
   parked
 - **THEN** the entry holds `cd /work/project-fix` and `claude --resume <id>`
 
+#### Scenario: Nested worktree path
+- **WHEN** the worktree is `/work/project/.claude/worktrees/team/feature`
+- **THEN** the entry changes to that path and holds no `--worktree` option
+
 ### Requirement: Entry for a session that left its worktree
-When the last worktree record says that no worktree is active, the entry
-SHALL change to the original directory of the last worktree the session was
-in and resume with `claude --resume <id>`. When that directory is inside the
-worktree, the entry SHALL use the checkout that owns the worktree.
+When the last worktree record says that no worktree is active and the session
+did not go on inside the last worktree, the entry SHALL change to the original
+directory of that worktree and resume with `claude --resume <id>`. When that
+directory is inside a worktree directly under
+`<checkout>/.claude/worktrees/`, the entry SHALL use `<checkout>`.
 
 #### Scenario: Worktree left before parking
 - **WHEN** a session started in a worktree of `/work/project`, left it, and
   is parked
 - **THEN** the entry holds `cd /work/project` and `claude --resume <id>`
 - **AND** the entry holds no `--worktree` option
+
+#### Scenario: Many records after the worktree was left
+- **WHEN** the transcript ends with several records without a worktree
+- **THEN** the entry uses the last record that names a worktree
+
+### Requirement: Session that goes on without a binding
+When the last worktree record says that no worktree is active, but the last
+working directory recorded after it is the last worktree or a directory in
+it, the session SHALL be treated as in that worktree.
+
+#### Scenario: Resumed from inside the worktree after an exit
+- **WHEN** a session exited the worktree `feature-a`, was resumed with
+  `claude --resume <id>` from inside it, and is parked
+- **THEN** the entry holds `claude --worktree feature-a --resume <id>`
 
 ### Requirement: Explicit directory
 A directory given with `--dir` SHALL take precedence over the worktree
@@ -98,7 +146,7 @@ records: the entry changes to that directory and resumes with
 
 ### Requirement: Safe entry values
 Every recorded value in the entry SHALL be one shell word on one line. A
-recorded path or worktree name with a control character SHALL be rejected
+recorded path, branch or worktree name with a control character SHALL be rejected
 with exit status 1 and an unchanged note. An incomplete last transcript line
 SHALL be ignored.
 
@@ -108,6 +156,11 @@ SHALL be ignored.
 
 #### Scenario: Name with a newline
 - **WHEN** the recorded worktree name holds a newline
+- **THEN** the command exits with status 1 and the note is unchanged
+
+#### Scenario: Path with a tab or a trailing newline
+- **WHEN** the first working directory of an ordinary session holds a tab or
+  ends with a newline
 - **THEN** the command exits with status 1 and the note is unchanged
 
 #### Scenario: Transcript is still being written

@@ -16,11 +16,11 @@ removed the worktree on exit. Claude itself prints
   `claude --worktree <name> --resume <id>`. Comments give the branch, and
   warn that the command resets the worktree's branch when the worktree is
   gone.
-- An entry for a session that is in any other git worktree changes to that
-  worktree and resumes with plain `claude --resume <id>`.
+- An entry for a session that is in a git worktree at any other place
+  changes to that worktree and resumes with plain `claude --resume <id>`.
 - An entry for a session that left its worktree changes to the directory the
   session entered the worktree from.
-- `info` also prints the worktree name when there is one.
+- `info` also prints the worktree name when the entry uses `--worktree`.
 - A session that never used a worktree gets the same entry as today.
 
 Out of scope: a change to an entry that is already in the note.
