@@ -6,7 +6,7 @@
 # FAKE_SONNET are the used shares, "" leaves the line out; without FAKE_FABLE
 # there is no report.
 # FAKE_VERBOSE wraps each answer as the verbose setting does.
-# FAKE_USAGE is reworded, invalid, error or hang. FAKE_HAIKU is what Haiku
+# FAKE_USAGE is reworded, relabeled, invalid, error or hang. FAKE_HAIKU is what Haiku
 # answers, a JSON object; without it Haiku fails. FAKE_CLAUDE_CALLS is the
 # file that records these calls.
 set -euo pipefail
@@ -33,6 +33,8 @@ usage_report() {
   [[ -z ${FAKE_SONNET:-} ]] || echo "Current week (Sonnet only): $FAKE_SONNET% used · resets Dec 28 at 3pm"
   if [[ ${FAKE_USAGE:-} == reworded ]]; then
     echo "Fable weekly limit - $FAKE_FABLE percent consumed"
+  elif [[ ${FAKE_USAGE:-} == relabeled ]]; then
+    echo "Current week Fable: $FAKE_FABLE% used · resets Dec 28 at 3pm"
   elif [[ -n $FAKE_FABLE ]]; then
     echo "Current week (Fable): $FAKE_FABLE% used · resets Dec 28 at 3pm"
   fi

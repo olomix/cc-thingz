@@ -1164,6 +1164,7 @@ test_model_used_limit() {
   limit fable "Haiku reads a changed wording" FAKE_FABLE=99 FAKE_USAGE=reworded \
     FAKE_HAIKU="$(haiku_json 99 66 null)"
   limit shared "Haiku reads a used session" FAKE_FABLE= FAKE_ALL= FAKE_HAIKU="$(haiku_json 99 66 100)"
+  limit fable "another label for Fable is no other limit" FAKE_FABLE=100 FAKE_USAGE=relabeled
   limit unknown "an unreadable report" FAKE_FABLE=99 FAKE_USAGE=invalid
   limit fable "a forced Opus changes nothing" FAKE_FABLE=99 OPSX_FLOW_CLAUDE_MODEL=opus
   limit unknown "a forced Fable changes nothing" FAKE_FABLE=50 OPSX_FLOW_CLAUDE_MODEL=fable

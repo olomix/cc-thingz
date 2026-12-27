@@ -60,9 +60,9 @@ read_text() {
     [[ $line == 'Current '* ]] || continue
     share='?'
     [[ $line =~ :\ ([0-9]+)(\.[0-9]+)?%\ used ]] && share=$((10#${BASH_REMATCH[1]}))
-    case $line in
-      'Current week ('*Fable*'):'*) fable=$share ;;
-      'Current week (all models):'*) all_models=$share ;;
+    case ${line%%:*} in
+      *Fable*) fable=$share ;;
+      'Current week (all models)') all_models=$share ;;
       'Current session'*) session=$share ;;
       *) others+=" $share" ;;
     esac
