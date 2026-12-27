@@ -1,0 +1,128 @@
+# Spec Delta
+
+## Purpose
+
+Defines the commands that a parked Claude Code session leaves in the user's
+note, so that the user can return to the session in the right directory or
+worktree.
+
+## ADDED Requirements
+
+### Requirement: Entry for a session without a worktree
+When the session transcript holds no worktree record, the entry SHALL change
+to the first working directory in the transcript and resume with
+`claude --resume <id>`, with no worktree comment.
+
+#### Scenario: Ordinary session
+- **WHEN** a session that started in `/work/project` and never used a
+  worktree is parked
+- **THEN** the entry holds `cd /work/project` and `claude --resume <id>`
+- **AND** the entry holds no `--worktree` option and no worktree comment
+
+### Requirement: Entry for a session in a Claude worktree
+When the last worktree record of the transcript names a worktree directly
+under `<checkout>/.claude/worktrees/`, the entry SHALL change to
+`<checkout>` and resume with `claude --worktree <name> --resume <id>`, where
+`<name>` is the recorded worktree name.
+
+#### Scenario: Session started in a worktree
+- **WHEN** a session in the worktree `feature-a` of `/work/project` is parked
+- **THEN** the entry holds `cd /work/project`
+- **AND** the entry holds `claude --worktree feature-a --resume <id>`
+
+#### Scenario: Session moved between worktrees
+- **WHEN** the session started in the worktree `feature-a`, moved to
+  `feature-b`, and is parked there
+- **THEN** the entry names `feature-b` and does not name `feature-a`
+
+#### Scenario: Session was resumed from inside its worktree
+- **WHEN** the last record gives the worktree itself as the original directory
+- **THEN** the entry changes to the main checkout, not to the worktree
+
+#### Scenario: Worktree name with a slash
+- **WHEN** the recorded name is `team/feature` and the worktree directory is
+  `team+feature`
+- **THEN** the entry holds `claude --worktree team/feature --resume <id>`
+
+### Requirement: Worktree comments
+An entry with `--worktree` SHALL hold a comment with the branch checked out
+in the worktree, or the recorded branch when the worktree cannot be read. It
+SHALL also hold a comment that the command makes a new worktree and resets
+the branch `worktree-<directory name>` when the worktree is gone. The fixed
+comment text SHALL hold no character that is special to an interactive shell.
+
+#### Scenario: Branch changed inside the worktree
+- **WHEN** the record names the branch `worktree-feature-a` and the worktree
+  now has `other` checked out
+- **THEN** the branch comment names `other`
+
+#### Scenario: Worktree cannot be read
+- **WHEN** the worktree directory does not exist
+- **THEN** the branch comment names the recorded branch
+
+#### Scenario: Reset warning
+- **WHEN** a session in the worktree `feature-a` is parked
+- **THEN** a comment names the branch `worktree-feature-a` as the one that is
+  reset when the worktree is gone
+
+### Requirement: Entry for a session in another git worktree
+When the last worktree record names a worktree outside `.claude/worktrees/`,
+the entry SHALL change to that worktree and resume with
+`claude --resume <id>`, because `--worktree` cannot name it.
+
+#### Scenario: External worktree
+- **WHEN** a session of `/work/project` that entered `/work/project-fix` is
+  parked
+- **THEN** the entry holds `cd /work/project-fix` and `claude --resume <id>`
+
+### Requirement: Entry for a session that left its worktree
+When the last worktree record says that no worktree is active, the entry
+SHALL change to the original directory of the last worktree the session was
+in and resume with `claude --resume <id>`. When that directory is inside the
+worktree, the entry SHALL use the checkout that owns the worktree.
+
+#### Scenario: Worktree left before parking
+- **WHEN** a session started in a worktree of `/work/project`, left it, and
+  is parked
+- **THEN** the entry holds `cd /work/project` and `claude --resume <id>`
+- **AND** the entry holds no `--worktree` option
+
+### Requirement: Explicit directory
+A directory given with `--dir` SHALL take precedence over the worktree
+records: the entry changes to that directory and resumes with
+`claude --resume <id>`.
+
+#### Scenario: Directory override in a worktree session
+- **WHEN** a session in a worktree is parked with `--dir /elsewhere`
+- **THEN** the entry holds `cd /elsewhere` and no `--worktree` option
+
+### Requirement: Safe entry values
+Every recorded value in the entry SHALL be one shell word on one line. A
+recorded path or worktree name with a control character SHALL be rejected
+with exit status 1 and an unchanged note. An incomplete last transcript line
+SHALL be ignored.
+
+#### Scenario: Checkout path with a space
+- **WHEN** the checkout is `/work/my project`
+- **THEN** the entry holds `cd '/work/my project'`
+
+#### Scenario: Name with a newline
+- **WHEN** the recorded worktree name holds a newline
+- **THEN** the command exits with status 1 and the note is unchanged
+
+#### Scenario: Transcript is still being written
+- **WHEN** the last transcript line is incomplete
+- **THEN** the entry uses the last complete worktree record
+
+### Requirement: Session information
+The `info` command SHALL print the directory that an entry would use, and a
+`worktree=<name>` line only when an entry would use `--worktree`.
+
+#### Scenario: Information in a worktree
+- **WHEN** `info` runs for a session in the worktree `feature-a` of
+  `/work/project`
+- **THEN** it prints `dir=/work/project` and `worktree=feature-a`
+
+#### Scenario: Information without a worktree
+- **WHEN** `info` runs for a session without a worktree
+- **THEN** it prints only the `id`, `dir` and `config_dir` lines
