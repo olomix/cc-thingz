@@ -36,7 +36,10 @@ confirmation.
 **Goals:** an entry whose commands work as pasted, also after Claude removed
 a clean worktree on exit.
 
-**Non-Goals:** an update of an entry that is already in the note.
+**Non-Goals:**
+- An update of an entry that is already in the note.
+- Worktrees made by a `WorktreeCreate` hook at a place that is not under the
+  project, such as `$HOME/.claude/worktrees/`.
 
 ## Architecture decision
 
@@ -64,6 +67,8 @@ that layout.
    measured case.
 3. **Take the checkout from the worktree path**, by removing
    `/.claude/worktrees/<directory>`. `originalCwd` can be the worktree itself.
+   For a session that left, `originalCwd` stays in use unless it is inside
+   the worktree that was left: it can be a different worktree.
 4. **Stop before a branch reset.** The entry for a worktree `foo` whose
    branch is `other` is:
 
@@ -116,3 +121,6 @@ that layout.
   that Claude removed: the entry makes a new worktree.
 - [The worktree directory and its `.git` file exist but the git metadata was
   pruned] → The guard passes. Not examined.
+- [A `WorktreeCreate` hook puts worktrees under `$HOME/.claude/worktrees/`] →
+  The entry names `$HOME` as the checkout. Park with `--dir`, or run the
+  resume command from the project.

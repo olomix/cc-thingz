@@ -104,6 +104,10 @@ comments SHALL come before the first command.
 - **WHEN** the worktree has a commit checked out and no branch
 - **THEN** the branch comment names the recorded branch
 
+#### Scenario: No branch known
+- **WHEN** no branch can be read and the record holds none
+- **THEN** the entry holds no branch comment and no restore comment
+
 #### Scenario: Plain directory at the worktree path
 - **WHEN** the worktree path is an ordinary directory inside the checkout
 - **THEN** the branch comment names the recorded branch, not the branch of the
@@ -153,7 +157,7 @@ When the last worktree record says that no worktree is active, and the last
 working directory recorded after the first such record that follows the last
 worktree is outside that worktree, the entry SHALL change to the original
 directory of that worktree and resume with `claude --resume <id>`. When that
-directory is inside a worktree directly under
+directory is that worktree or inside it, and the worktree is directly under
 `<checkout>/.claude/worktrees/`, the entry SHALL use `<checkout>`.
 
 #### Scenario: Worktree left before parking
@@ -161,6 +165,16 @@ directory is inside a worktree directly under
   is parked
 - **THEN** the entry holds `cd /work/project` and `claude --resume <id>`
 - **AND** the entry holds no `--worktree` option
+
+#### Scenario: Original directory inside the worktree that was left
+- **WHEN** a session left `/work/project/.claude/worktrees/feature-a` and the
+  record gives that worktree as the original directory
+- **THEN** the entry holds `cd /work/project`
+
+#### Scenario: Original directory in a different worktree
+- **WHEN** a session that started with plain `claude` in the worktree
+  `feature-a` entered `feature-b`, left it, and is parked
+- **THEN** the entry changes to the worktree `feature-a`
 
 #### Scenario: Many records after the worktree was left
 - **WHEN** the transcript ends with several records without a worktree
