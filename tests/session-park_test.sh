@@ -15,6 +15,9 @@ MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 
 SESSION_ID="11111111-2222-3333-4444-555555555555"
 
+# The user's signing and hook settings must not reach the fixture repository.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 PASS_COUNT=0
 
 # assert <description> <command...> : runs command, fails the suite if it exits
