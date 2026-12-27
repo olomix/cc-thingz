@@ -3,17 +3,24 @@
 # that decide non-obvious findings together. See SKILL.md, "Council".
 #
 #   council.sh check
-#   council.sh start --cwd DIR --name NAME --context FILE [--add-dir DIR]...
-#       (--add-dir: one more folder the chair can search, for this council)
+#   council.sh start --cwd DIR --name NAME --context FILE [--change CHANGE]
+#       [--add-dir DIR]...
+#       (--add-dir: one more folder the chair can search, for this council;
+#       --change: names the workspace of a background job)
 #   council.sh send  --session SID --pane PANE_ID --context FILE
 #   council.sh wait  --session SID --context FILE --decision FILE [--timeout SECONDS]
+#   council.sh tell  --session SID --pane PANE_ID TEXT  (mail one member)
+#   council.sh panes --session SID  (print the text of both panes)
 #   council.sh close --session SID
+#   council.sh cleanup [--change CHANGE]  (remove the empty workspace of a
+#       background job; nothing to do in any other session)
 #   council.sh settings [DIR]  (print the chair's settings for repo DIR, with
 #       the folders of the user's council-dirs.txt and none from --add-dir)
 #
 # Exit: 0 ok, 1 failure, 2 the council session is gone, 3 a member changed
 # the worktree, 4 both members stopped without a decision, 5 no council is
-# possible here (not inside agterm, or a tool is missing), 124 timeout.
+# possible here (not inside agterm, a tool is missing, or a background job
+# cannot reach agterm), 124 timeout.
 #
 # AGTERMCTL, MAILBOX_CHAT, CODEX_BIN and CLAUDE_BIN name the tools this
 # script itself runs or looks for; the tests replace them. The chair's model
@@ -27,9 +34,12 @@ ctl=${AGTERMCTL:-agtermctl}
 mailbox=${MAILBOX_CHAT:-mailbox-chat.py}
 codex_bin=${CODEX_BIN:-codex}
 claude_bin=${CLAUDE_BIN:-claude}
+# shellcheck source=plugins/opsx-flow/scripts/background-job.sh
+source "$here/background-job.sh"
 poll=${COUNCIL_POLL:-5}
 # Without --window agtermctl reads the frontmost window, which changes when
-# the user looks at another one.
+# the user looks at another one. A background job finds the window of its
+# session itself, see follow_session.
 win=${AGTERM_WINDOW_ID:-active}
 
 die() {
@@ -40,6 +50,15 @@ die() {
 # Print the tree node of session $1, or nothing when it is not open.
 node() {
   "$ctl" tree --json --window "$win" | jq -c --arg s "$1" '[.. | objects | select(.id? == $s)][0] // empty'
+}
+
+# In a background job, let the commands below act on the window that holds
+# session $1. A failed lookup is no error: node then finds no session.
+follow_session() {
+  in_background_job || return 0
+  local window
+  window=$(session_window "$1") || window=''
+  win=${window:-active}
 }
 
 # What the members must leave untouched: the head commit and the worktree
@@ -160,24 +179,32 @@ codex_model() {
 
 # Say why no council can run here, and exit 5; silent when one can.
 check() {
-  [[ ${AGTERM_ENABLED:-} == 1 && -n ${AGTERM_SESSION_ID:-} && -n ${AGTERM_WINDOW_ID:-} ]] || {
+  in_background_job ||
+    [[ ${AGTERM_ENABLED:-} == 1 && -n ${AGTERM_SESSION_ID:-} && -n ${AGTERM_WINDOW_ID:-} ]] || {
     echo "council: not inside an agterm session" >&2
     exit 5
   }
-  local tool
+  local tool problem
   for tool in "$ctl" jq "$claude_bin" "$codex_bin" "$mailbox"; do
     command -v "$tool" >/dev/null || {
       echo "council: $tool is not on PATH" >&2
       exit 5
     }
   done
+  in_background_job || return 0
+  problem=$(agterm_problem)
+  [[ -z $problem ]] || {
+    echo "council: this is a background job, whose environment is not that of your terminal, and $problem" >&2
+    exit 5
+  }
 }
 
-# A start that fails must leave no session and no settings file behind.
-# start clears both names when the council is up.
-council_sid='' settings_file=''
+# A start that fails must leave no session, no empty workspace and no
+# settings file behind. start clears these names when the council is up.
+council_sid='' settings_file='' in_workspace='' change=''
 abandon_start() {
   [[ -z $council_sid ]] || close_session "$council_sid"
+  [[ -z $in_workspace ]] || remove_empty_workspace "$change" || true
   [[ -z $settings_file ]] || rm -f "$settings_file"
 }
 
@@ -188,6 +215,7 @@ start() {
       --cwd) cwd=$2 ;;
       --name) name=$2 ;;
       --context) context=$2 ;;
+      --change) change=$2 ;;
       # Another checkout the questions are about: outside its working
       # directories the chair may only use the Read tool.
       --add-dir)
@@ -200,7 +228,7 @@ start() {
   done
   check
   [[ -d $cwd && -f $context && -f $rules ]] || die "start: need --cwd DIR and --context FILE"
-  [[ -n $(node "$AGTERM_SESSION_ID") ]] || die "this session is not in agterm's tree"
+  in_background_job || [[ -n $(node "$AGTERM_SESSION_ID") ]] || die "this session is not in agterm's tree"
 
   local chair_model chair_effort
   chair_model=$("$here/claude-model.sh" choose) || die "start: no model for the chair"
@@ -246,8 +274,16 @@ start() {
     "$cwd" "$git_guard" "$claude_env" "$chair_model" "$chair_effort" "$settings_file" "$name" "$prompt")
   ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
 
-  council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
-    --no-select --window "$win" --json | jq -r '.result.id // empty')
+  if in_background_job; then
+    local opened
+    in_workspace=1
+    opened=$(open_workspace_session "$change" --cwd "$cwd" --name "$name") ||
+      die "agterm opened no session"
+    read -r win council_sid <<<"$opened"
+  else
+    council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
+      --no-select --window "$win" --json | jq -r '.result.id // empty')
+  fi
   local sid=$council_sid
   [[ -n $sid ]] || die "session new returned no id"
   "$ctl" session split on --target "$sid" --window "$win" >/dev/null || die "split failed"
@@ -293,7 +329,7 @@ start() {
     else
       jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" --arg cm "$chair_model" \
         '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, claudeModel: $cm, link: ("agterm://session/" + $s)}'
-      council_sid='' settings_file=''
+      council_sid='' settings_file='' in_workspace=''
       return 0
     fi
   done
@@ -319,6 +355,7 @@ send() {
     shift 2
   done
   [[ -n $sid && -n $pane && -f $context ]] || die "send: need --session, --pane and --context FILE"
+  follow_session "$sid"
   [[ -n $(node "$sid") ]] || exit 2
   save_guard "$(jq -r '.cwd' <<<"$(node "$sid")")" "$context"
   "$ctl" msg send --to "$sid:$pane" \
@@ -349,6 +386,8 @@ wait_decision() {
   done
   [[ -n $sid && -n $decision && -f $context.guard ]] ||
     die "wait: need --session, --decision FILE and the --context FILE that was handed over"
+  # Before the clock starts: a slow lookup must not use up the timeout.
+  follow_session "$sid"
   local deadline=$((SECONDS + timeout)) repo screen last_screen='' changed=$SECONDS
   local stall=${COUNCIL_STALL:-240}
   repo=$(head -1 "$context.guard")
@@ -382,7 +421,32 @@ close_session() {
 
 close() {
   [[ ${1:-} == --session && -n ${2:-} ]] || die "close: need --session SID"
+  follow_session "$2"
   close_session "$2"
+}
+
+tell() {
+  [[ $# -eq 5 && $1 == --session && $3 == --pane ]] || die "tell: need --session SID --pane PANE_ID TEXT"
+  follow_session "$2"
+  [[ -n $(node "$2") ]] || exit 2
+  "$ctl" msg send --to "$2:$4" "$5"
+}
+
+panes() {
+  [[ ${1:-} == --session && -n ${2:-} ]] || die "panes: need --session SID"
+  follow_session "$2"
+  [[ -n $(node "$2") ]] || exit 2
+  local pane
+  for pane in left right; do
+    echo "--- $pane"
+    "$ctl" session text --target "$2" --window "$win" --pane "$pane"
+  done
+}
+
+cleanup() {
+  [[ $# -eq 0 || ($# -eq 2 && $1 == --change) ]] || die "cleanup: only --change CHANGE"
+  in_background_job || return 0
+  remove_empty_workspace "${2:-}" || die "agterm did not remove the workspace"
 }
 
 cmd=${1:-}
@@ -393,6 +457,9 @@ case $cmd in
   start) start "$@" ;;
   send) send "$@" ;;
   wait) wait_decision "$@" ;;
+  tell) tell "$@" ;;
+  panes) panes "$@" ;;
   close) close "$@" ;;
-  *) die "usage: council.sh check|start|send|wait|close|settings ..." ;;
+  cleanup) cleanup "$@" ;;
+  *) die "usage: council.sh check|start|send|wait|tell|panes|close|cleanup|settings ..." ;;
 esac

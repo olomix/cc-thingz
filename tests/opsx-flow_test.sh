@@ -14,6 +14,7 @@ SKILL_DIR="$PLUGIN_DIR/skills/opsx-flow"
 COUNCIL="$PLUGIN_DIR/scripts/council.sh"
 WATCH="$PLUGIN_DIR/scripts/watch-review.sh"
 MODEL="$PLUGIN_DIR/scripts/claude-model.sh"
+JOB="$PLUGIN_DIR/scripts/background-job.sh"
 MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 FAKE_TOOL="$SCRIPT_DIR/fixtures/fake-council-tool.sh"
 TREE="$PLUGIN_DIR/revmux"
@@ -114,7 +115,7 @@ make_sandbox() {
   export COUNCIL_POLL=0.1 COUNCIL_HANDSHAKE_TIMEOUT=2 COUNCIL_ALLOW_FILE="$SANDBOX/own-allow.txt"
   export XDG_CACHE_HOME="$SANDBOX/cache"
   export COUNCIL_DIRS_FILE="$SANDBOX/own-dirs.txt"
-  unset CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
+  unset CLAUDE_JOB_DIR CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
     FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL \
     OPSX_FLOW_CLAUDE_MODEL OPSX_FLOW_FABLE_MAX OPSX_FLOW_CALL_TIMEOUT \
     FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_SONNET FAKE_VERBOSE FAKE_USAGE FAKE_HAIKU
@@ -922,7 +923,8 @@ test_check() {
 # watch_env [NAME=VALUE]... : what the launcher sees through the wrapper
 # when only these variables, HOME and a system PATH are set.
 watch_env() {
-  env -i HOME="$HOME" PATH=/usr/bin:/bin "$@" "$WATCH" "$SANDBOX/launcher.sh" --task 'a b'
+  env -i HOME="$HOME" PATH=/usr/bin:/bin "$@" "$WATCH" ${WITH_CHANGE:+--change c1} \
+    "$SANDBOX/launcher.sh" --task 'a b'
 }
 
 test_watch_review() {
@@ -938,18 +940,21 @@ EOF
   printf '#!/bin/sh\n' >"$bin/rex"
   chmod +x "$SANDBOX/launcher.sh" "$bin/rex"
 
-  assert_eq "agterm reaches the launcher unchanged" "agterm||S1||<--task><a b>" \
-    "$(watch_env TERM_PROGRAM=agterm AGTERM_SESSION_ID=S1)"
-  out="rex|block:1||$bin/rex|<--task><a b>"
-  assert_eq "a Rex block stands in for the missing session" "$out" \
-    "$(watch_env TERM_PROGRAM=rex REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
-  assert_eq "Rex is found without TERM_PROGRAM" "$out" \
-    "$(watch_env REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
-  assert_eq "a session that Rex did set is kept" "rex|session:1||$bin/rex|<--task><a b>" \
-    "$(watch_env TERM_PROGRAM=rex REX_BLOCK=block:1 REX_SESSION=session:1 REX_BIN_DIR="$bin")"
-  assert_eq "agterm started from a Rex block stays agterm" "agterm||S1||<--task><a b>" \
-    "$(watch_env TERM_PROGRAM=agterm AGTERM_SESSION_ID=S1 REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
-  assert_eq "the launcher's exit status passes through" "1" "$(status_of watch_env FAKE_EXIT=1)"
+  local WITH_CHANGE
+  for WITH_CHANGE in '' 1; do
+    assert_eq "agterm reaches the launcher unchanged" "agterm||S1||<--task><a b>" \
+      "$(watch_env TERM_PROGRAM=agterm AGTERM_SESSION_ID=S1)"
+    out="rex|block:1||$bin/rex|<--task><a b>"
+    assert_eq "a Rex block stands in for the missing session" "$out" \
+      "$(watch_env TERM_PROGRAM=rex REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
+    assert_eq "Rex is found without TERM_PROGRAM" "$out" \
+      "$(watch_env REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
+    assert_eq "a session that Rex did set is kept" "rex|session:1||$bin/rex|<--task><a b>" \
+      "$(watch_env TERM_PROGRAM=rex REX_BLOCK=block:1 REX_SESSION=session:1 REX_BIN_DIR="$bin")"
+    assert_eq "agterm started from a Rex block stays agterm" "agterm||S1||<--task><a b>" \
+      "$(watch_env TERM_PROGRAM=agterm AGTERM_SESSION_ID=S1 REX_BLOCK=block:1 REX_BIN_DIR="$bin")"
+    assert_eq "the launcher's exit status passes through" "1" "$(status_of watch_env FAKE_EXIT=1)"
+  done
   assert_eq "a missing launcher exits 3" "3" "$(status_of "$WATCH" "$SANDBOX/none.sh")"
   assert_eq "no launcher exits 3" "3" "$(status_of "$WATCH")"
   rm -rf "$SANDBOX"
@@ -1049,13 +1054,13 @@ haiku_json() {
 }
 
 test_sandbox_isolates_model() {
-  assert "make_sandbox drops the model settings of the parent shell" bash -c '
-    export OPSX_FLOW_CLAUDE_MODEL=opus OPSX_FLOW_FABLE_MAX=1 FAKE_FABLE=5
+  assert "make_sandbox drops the model and job settings of the parent shell" bash -c '
+    export OPSX_FLOW_CLAUDE_MODEL=opus OPSX_FLOW_FABLE_MAX=1 FAKE_FABLE=5 CLAUDE_JOB_DIR=/jobs/abc
     eval "$1"
     SCRIPT_DIR=$2 FAKE_TOOL=x
     make_sandbox
     rm -rf "$SANDBOX"
-    [[ -z ${OPSX_FLOW_CLAUDE_MODEL+x}${OPSX_FLOW_FABLE_MAX+x}${FAKE_FABLE+x} ]]' \
+    [[ -z ${OPSX_FLOW_CLAUDE_MODEL+x}${OPSX_FLOW_FABLE_MAX+x}${FAKE_FABLE+x}${CLAUDE_JOB_DIR+x} ]]' \
     _ "$(declare -f make_sandbox)" "$SCRIPT_DIR"
 }
 
@@ -1243,7 +1248,7 @@ test_model_rules() {
   assert "an open council on Fable is replaced when Opus is forced" \
     contains 'when Opus was forced after the session started and its chair runs on Fable' "$council"
   assert "the panes are read in the driver's window" \
-    contains 'session text --target <id> --window "$AGTERM_WINDOW_ID" --pane left' "$council"
+    contains 'council.sh panes --session <id>' "$council"
   assert "a stopped chair is tested for a used-up limit" contains 'do "A used-up limit" first' "$council"
 
   assert "a usage limit is no ordinary model error" \
@@ -1528,7 +1533,7 @@ test_start_failures() {
   assert_eq "that session is closed too" "DRIVER" "$(open_sessions)"
   assert_eq "a failed start leaves no settings file" "0" "$(settings_files)"
   assert_eq "start fails when a pane cannot be restarted" "1" \
-    "$(FAKE_AGTERM_FAIL_RESTART=NEW-2-R status_of "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT")"
+    "$(FAKE_AGTERM_FAIL_RESTART=NEW-3-R status_of "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT")"
   assert_eq "that session is closed as well" "DRIVER" "$(open_sessions)"
   : >"$FAKE_AGTERM_DIR/calls"
   assert_eq "start refuses a launch line that is too long" "1" \
@@ -1629,6 +1634,497 @@ test_wait() {
 
 # --- Runner -------------------------------------------------------------------
 
+# --- Tests: a background job --------------------------------------------------
+
+# as_job COMMAND... : run it as the background job job1, whose daemon was
+# started in agterm and in Rex, so that both leave stale variables behind.
+as_job() {
+  env CLAUDE_JOB_DIR=/jobs/job1 AGTERM_ENABLED=1 AGTERM_SESSION_ID=STALE AGTERM_PANE_ID=STALE-L \
+    AGTERM_WINDOW_ID=GONE REX_BLOCK=block:9 TERM_PROGRAM=agterm "$@"
+}
+
+# in_job SCRIPT [ARG]... : run shell text with background-job.sh sourced.
+in_job() {
+  # shellcheck disable=SC2016  # the inner shell expands these
+  as_job bash -c 'set -euo pipefail; source "$0"; eval "$1"' "$JOB" "$@"
+}
+
+# windows JSON : the windows of the fake app.
+windows() {
+  echo "$1" >"$FAKE_AGTERM_DIR/windows.json"
+}
+
+workspaces() {
+  jq -r 'map(.name + "@" + .window) | join(",")' "$FAKE_AGTERM_DIR/workspaces.json"
+}
+
+LOCAL_AND_REMOTE='[{"id": "FAR", "open": true, "remote": {"host": "h"}}, {"id": "WINDOW", "open": true}]'
+TWO_WINDOWS='[{"id": "WINDOW", "open": true}, {"id": "OTHER", "open": true}]'
+
+test_job_environment() {
+  make_sandbox
+  # shellcheck disable=SC2016  # the inner shell expands it
+  local show='echo "${AGTERM_SESSION_ID-unset} ${AGTERM_PANE_ID-unset} ${REX_BLOCK-unset} ${TERM_PROGRAM-unset}"'
+  assert_eq "a background job drops the terminal variables" "unset unset unset unset" "$(in_job "$show")"
+  # shellcheck disable=SC2016
+  assert_eq "it keeps the command that the tests replace" "$AGTERMCTL" "$(in_job 'echo "$AGTERMCTL"')"
+  # shellcheck disable=SC2016
+  assert_eq "any other session keeps them" "S1 P1 block:1 rex" \
+    "$(env AGTERM_SESSION_ID=S1 AGTERM_PANE_ID=P1 REX_BLOCK=block:1 TERM_PROGRAM=rex \
+      bash -c 'set -eu; source "$0"; eval "$1"' "$JOB" "$show")"
+  assert_eq "the workspace has the change and the job in its name" "opsx-flow: my-change (job1)" \
+    "$(in_job 'workspace_name my-change')"
+  assert_eq "it has a name without a change too" "opsx-flow (job1)" "$(in_job 'workspace_name ""')"
+  rm -rf "$SANDBOX"
+}
+
+test_job_problem() {
+  make_sandbox
+  local start=$SECONDS
+  export OPSX_FLOW_AGTERM_TIMEOUT=1
+  assert_eq "a running agterm is no problem" "" "$(in_job agterm_problem)"
+  assert_eq "an app that does not run is one" "agterm does not answer" \
+    "$(FAKE_AGTERM_DOWN=1 in_job agterm_problem)"
+  assert_eq "an app that hangs is one" "agterm does not answer" \
+    "$(FAKE_AGTERM_HANG=all in_job agterm_problem 2>/dev/null)"
+  assert_eq "an app that still answers the window list is one" "agterm does not answer" \
+    "$(FAKE_AGTERM_HANG=tree in_job agterm_problem 2>/dev/null)"
+  assert "a hanging app costs seconds" test $((SECONDS - start)) -lt 15
+  assert_eq "a missing agtermctl is named" "/none/agtermctl is not on PATH" \
+    "$(AGTERMCTL=/none/agtermctl in_job agterm_problem)"
+  windows '[{"id": "WINDOW", "open": false}]'
+  assert_eq "closed windows do not count" "agterm has no open window of this machine" "$(in_job agterm_problem)"
+  windows '[{"id": "WINDOW", "open": true, "remote": {"host": "h"}}]'
+  assert_eq "a mirrored window does not count" "agterm has no open window of this machine" "$(in_job agterm_problem)"
+  unset OPSX_FLOW_AGTERM_TIMEOUT
+  rm -rf "$SANDBOX"
+}
+
+test_job_workspace() {
+  make_sandbox
+  assert_eq "the first session makes the workspace" "WINDOW NEW-2" "$(in_job 'open_workspace_session c1 --cwd /')"
+  assert_eq "it has the name of the change and the job" "opsx-flow: c1 (job1)@WINDOW" "$(workspaces)"
+  assert "the session is not selected" contains "--no-select" "$(calls)"
+  windows "$TWO_WINDOWS"
+  echo OTHER >"$FAKE_AGTERM_DIR/front"
+  assert_eq "the next one joins it in a window that is not in front" "WINDOW NEW-3" \
+    "$(in_job 'open_workspace_session c1 --cwd /')"
+  assert_eq "no second workspace appears" "opsx-flow: c1 (job1)@WINDOW" "$(workspaces)"
+  assert_eq "a session is found in a window that is not in front" "WINDOW" "$(in_job 'session_window NEW-3')"
+  assert_eq "an unknown session has no window" "" "$(in_job 'session_window NONE')"
+  assert_eq "another change gets its own workspace" "OTHER NEW-4" "$(in_job 'open_workspace_session c2 --cwd /')"
+  assert_eq "another job gets its own workspace" "OTHER NEW-5" \
+    "$(in_job 'background_job_id=job2; open_workspace_session c1 --cwd /')"
+  assert_eq "each of them is there" \
+    "opsx-flow: c1 (job1)@WINDOW,opsx-flow: c2 (job1)@OTHER,opsx-flow: c1 (job2)@OTHER" "$(workspaces)"
+
+  in_job 'remove_empty_workspace c1'
+  assert "a workspace with sessions stays" contains "c1 (job1)" "$(workspaces)"
+  assert_eq "its sessions stay" "DRIVER,NEW-2,NEW-3,NEW-4,NEW-5" "$(open_sessions)"
+  "$AGTERMCTL" session close --target NEW-4 --window OTHER
+  in_job 'remove_empty_workspace c2'
+  assert "an empty workspace goes" lacks "c2 (job1)" "$(workspaces)"
+  assert_eq "removing one that is not there is no error" "0" "$(status_of in_job 'remove_empty_workspace c9')"
+  rm -rf "$SANDBOX"
+
+  make_sandbox
+  windows "$LOCAL_AND_REMOTE"
+  echo FAR >"$FAKE_AGTERM_DIR/front"
+  assert_eq "a mirrored window in front is passed over" "WINDOW NEW-2" \
+    "$(in_job 'open_workspace_session c1 --cwd /')"
+  assert_eq "a lookup without an answer opens nothing" "1" \
+    "$(OPSX_FLOW_AGTERM_TIMEOUT=1 FAKE_AGTERM_HANG=tree status_of in_job 'open_workspace_session c7 --cwd /')"
+  assert "and makes no workspace" lacks "c7" "$(workspaces)"
+  rm -rf "$SANDBOX"
+}
+
+# --- Tests: the council of a background job -----------------------------------
+
+test_job_council() {
+  make_sandbox
+  local err out
+  assert_eq "check passes in a background job" "0" "$(status_of as_job "$COUNCIL" check)"
+  assert_eq "check needs no terminal variable" "0" \
+    "$(status_of env -u AGTERM_ENABLED -u AGTERM_SESSION_ID -u AGTERM_WINDOW_ID CLAUDE_JOB_DIR=/jobs/job1 "$COUNCIL" check)"
+  assert "check opens nothing" lacks " new" "$(calls)"
+  err="$(FAKE_AGTERM_DOWN=1 as_job "$COUNCIL" check 2>&1 || true)"
+  assert "the message names the background job" contains "this is a background job" "$err"
+  assert "the message names the reason" contains "agterm does not answer" "$err"
+  assert_eq "check exits 5 without an answer" "5" "$(FAKE_AGTERM_DOWN=1 status_of as_job "$COUNCIL" check)"
+  assert_eq "check exits 5 when a tool is missing" "5" "$(CODEX_BIN=/none status_of as_job "$COUNCIL" check)"
+
+  windows "$TWO_WINDOWS"
+  in_job 'open_workspace_session c1 --cwd /' >/dev/null
+  echo OTHER >"$FAKE_AGTERM_DIR/front"
+  out="$(as_job "$COUNCIL" start --cwd "$REPO" --name "council c1" --change c1 --context "$CONTEXT")"
+  assert_eq "start works while another window is in front" "NEW-3" "$(jq -r .session <<<"$out")"
+  assert "start uses no stale session" lacks "STALE" "$(calls)"
+  assert_eq "the council is in the job's workspace" "true" \
+    "$(jq '.[1].workspace == .[2].workspace' "$FAKE_AGTERM_DIR/tree.json")"
+  assert_eq "a failed start works there too" "1" \
+    "$(FAKE_AGTERM_FAIL_RESTART=NEW-4-R status_of as_job "$COUNCIL" start --cwd "$REPO" --change c1 --context "$CONTEXT")"
+  assert_eq "its session is closed" "DRIVER,NEW-2,NEW-3" "$(open_sessions)"
+  assert "a workspace in use stays" contains "c1 (job1)" "$(workspaces)"
+
+  local second="$REPO/.opsx-flow/change.council-2.md"
+  echo '# batch 2' >"$second"
+  as_job "$COUNCIL" send --session NEW-3 --pane NEW-3-L --context "$second"
+  assert "send reaches the chair without a sender" \
+    contains "[from unset:unset]" "$(grep 'msg send --to NEW-3:NEW-3-L' "$FAKE_AGTERM_DIR/calls")"
+  as_job "$COUNCIL" tell --session NEW-3 --pane NEW-3-L "Q2 is missing"
+  assert "tell mails its text without a sender" \
+    contains "msg send --to NEW-3:NEW-3-L Q2 is missing [from unset:unset]" "$(calls)"
+  echo chair-text >"$FAKE_AGTERM_DIR/text-left"
+  assert "panes prints a pane" contains "chair-text" "$(as_job "$COUNCIL" panes --session NEW-3)"
+
+  touch "$FAKE_AGTERM_DIR/busy"
+  job_wait() {
+    status_of as_job "$COUNCIL" wait --session NEW-3 --context "$second" --decision "$DECISION" --timeout 1
+  }
+  assert_eq "wait finds the council behind another window" "124" "$(job_wait)"
+  as_job "$COUNCIL" close --session NEW-3
+  assert_eq "close finds it too" "DRIVER,NEW-2" "$(open_sessions)"
+  assert_eq "wait exits 2 when it is closed" "2" "$(job_wait)"
+  assert_eq "tell exits 2 as well" "2" "$(status_of as_job "$COUNCIL" tell --session NEW-3 --pane X text)"
+  assert_eq "panes exits 2 as well" "2" "$(status_of as_job "$COUNCIL" panes --session NEW-3)"
+  echo two >>"$REPO/src/a.txt"
+  assert_eq "a changed worktree wins over a closed session" "3" "$(job_wait)"
+  echo one >"$REPO/src/a.txt"
+  printf '<!-- council: end -->\n' >"$DECISION"
+  assert_eq "a finished decision wins over a closed session" "0" "$(job_wait)"
+  assert_eq "a finished decision counts without an answer" "0" "$(FAKE_AGTERM_DOWN=1 job_wait)"
+
+  as_job "$COUNCIL" cleanup --change c1
+  assert "cleanup leaves a workspace with a session" contains "c1 (job1)" "$(workspaces)"
+  "$AGTERMCTL" session close --target NEW-2 --window WINDOW
+  assert_eq "an ordinary session cleans up nothing" "0" "$(status_of "$COUNCIL" cleanup --change c1)"
+  assert "the empty workspace is still there" contains "c1 (job1)" "$(workspaces)"
+  as_job "$COUNCIL" cleanup --change c1
+  assert_eq "cleanup removes it when it is empty" "" "$(workspaces)"
+  assert_eq "a second cleanup is no error" "0" "$(status_of as_job "$COUNCIL" cleanup --change c1)"
+  rm -rf "$SANDBOX"
+}
+
+test_job_council_failures() {
+  make_sandbox
+  windows "$LOCAL_AND_REMOTE"
+  echo FAR >"$FAKE_AGTERM_DIR/front"
+  assert_eq "start works with a mirrored window in front" "0" \
+    "$(status_of as_job "$COUNCIL" start --cwd "$REPO" --change c1 --context "$CONTEXT")"
+  as_job "$COUNCIL" close --session NEW-2
+  as_job "$COUNCIL" cleanup --change c1
+  assert_eq "a failed restart exits 1" "1" \
+    "$(FAKE_AGTERM_FAIL_RESTART=NEW-3-R status_of as_job "$COUNCIL" start --cwd "$REPO" --change c1 --context "$CONTEXT")"
+  assert_eq "it leaves no session" "DRIVER" "$(open_sessions)"
+  assert_eq "it leaves no workspace" "" "$(workspaces)"
+  assert_eq "a refused session exits 1" "1" \
+    "$(FAKE_AGTERM_REFUSE=1 status_of as_job "$COUNCIL" start --cwd "$REPO" --change c1 --context "$CONTEXT")"
+  assert_eq "it leaves no workspace either" "" "$(workspaces)"
+  assert_eq "it leaves no settings file" "1" "$(settings_files)"
+  rm -rf "$SANDBOX"
+}
+
+# The new options in a session that is no background job.
+test_council_mail() {
+  make_sandbox
+  assert "an ordinary start takes --change" contains NEW-2 \
+    "$("$COUNCIL" start --cwd "$REPO" --change c1 --context "$CONTEXT")"
+  assert "it still opens after the driver's session" contains "--after DRIVER" "$(calls)"
+  assert "it asks for no windows" lacks "window list" "$(calls)"
+  AGTERM_PANE_ID=DRIVER-L "$COUNCIL" tell --session NEW-2 --pane NEW-2-L "a text"
+  assert "tell keeps the driver as the sender" \
+    contains "msg send --to NEW-2:NEW-2-L a text [from DRIVER:DRIVER-L]" "$(calls)"
+  echo chair-text >"$FAKE_AGTERM_DIR/text-left"
+  echo OTHER >"$FAKE_AGTERM_DIR/front"
+  assert_eq "panes prints both panes" $'--- left\nchair-text\n--- right' "$("$COUNCIL" panes --session NEW-2)"
+  assert_eq "panes needs a session" "1" "$(status_of "$COUNCIL" panes)"
+  assert_eq "tell needs a text" "1" "$(status_of "$COUNCIL" tell --session NEW-2 --pane NEW-2-L)"
+  rm -rf "$SANDBOX"
+}
+
+# shellcheck disable=SC2016  # the backticks below are Markdown, not shell
+test_job_rules() {
+  local council watch keep
+  council="$(section_text Council)"
+  watch="$(section_text 'Watch mode')"
+  keep="$(section_text 'Keep going')"
+  assert "the triage sends a question where the check says" \
+    contains 'from the council when `council.sh check` passes' "$(section_text Triage)"
+  assert "the overview does too" contains 'when `council.sh check` passes' "$(section_text Overview)"
+  assert "so does the section for the user" \
+    contains 'Use this when `council.sh check` fails' "$(section_text 'Asking the user')"
+  assert "a failed validation stays with the user" \
+    contains 'not to the council, also when `council.sh check` passes' "$(section_text Validation)"
+  assert "no rule decides by the terminal" bash -c "! grep -niE '(inside|outside) agterm' '$SKILL_DIR/SKILL.md' |
+    grep -v REVMUX_AGTERM_PERCENT | grep -vi 'Inside agterm set'"
+  assert "the council section calls no agtermctl" lacks 'agtermctl session' "$council"
+  assert "nor sends mail with it" lacks 'agtermctl msg' "$council"
+  assert "start gets the change" contains '--change <change> --context <absolute path>' "$council"
+  assert "a missing answer goes through tell" contains 'council.sh tell --session <id> --pane <claudePane>' "$council"
+  assert "a background job is explained" contains 'When `CLAUDE_JOB_DIR` is set' "$council"
+  assert "the user gets the council's link" contains 'Give the user the `link`' "$council"
+  assert "the end of a run cleans up" contains 'council.sh cleanup --change <change>' "$(step_text 13)"
+  assert "a stop cleans up" contains 'run `council.sh cleanup --change <change>`' "$keep"
+  assert "a round gets the change" contains 'watch-review.sh" --change <change> <launch-revmux.sh>' "$watch"
+  assert "the user gets the review's link" contains 'give the user the link' "$watch"
+  assert "the wait for the link has a limit" contains 'for at most 60 seconds' "$watch"
+  assert "the skill quotes the line of the script" \
+    contains 'watch-review: background job without a window:' "$watch"
+  assert "the script prints that line" \
+    grep -q 'watch-review: background job without a window: \$1' "$WATCH"
+  assert "such a round is headless at once" contains 'Run this round headless at once' "$watch"
+  assert "a stopped wrapper leaves the review" \
+    contains 'or in the session of a background job, goes on' "$(section_text 'Review timeout')"
+}
+
+# --- Tests: a review in a background job --------------------------------------
+
+# review_sandbox : a sandbox with a launcher that must not run and a revmux
+# whose behavior the files in $FAKE choose. The session has another
+# environment than the caller, so its paths are written into the script.
+review_sandbox() {
+  make_sandbox
+  FAKE="$SANDBOX/revmux state"
+  BIN="$SANDBOX/bin dir"
+  WORK="$SANDBOX/it's a dir"
+  ERR="$SANDBOX/err"
+  mkdir -p "$FAKE" "$BIN" "$WORK" "$SANDBOX/tmp"
+  printf '#!/bin/sh\ntouch "%s/launched"\n' "$FAKE" >"$SANDBOX/launcher.sh"
+  printf '#!/bin/sh\n' >"$BIN/reviewer"
+  {
+    echo '#!/bin/bash'
+    printf 'fake=%q\n' "$FAKE"
+    cat <<'EOF'
+echo run >>"$fake/runs"
+printf '<%s>' "$@" >"$fake/args"
+{ pwd; command -v reviewer; env; } >"$fake/seen" 2>&1
+# With a limit, so that a broken script fails a test and does not hang it.
+n=0
+while [ -e "$fake/hold" ] && [ $((n += 1)) -lt 200 ]; do sleep 0.05; done
+cat "$fake/report" 2>/dev/null
+echo "revmux: some error" >&2
+echo done >>"$fake/ends"
+exit "$(cat "$fake/exit" 2>/dev/null || echo 0)"
+EOF
+  } >"$BIN/revmux"
+  chmod +x "$SANDBOX/launcher.sh" "$BIN/revmux" "$BIN/reviewer"
+}
+
+# review [ARG]... : run a round as a background job. JOB_ENV adds variables.
+review() {
+  (cd "$WORK" && as_job env PATH="$BIN:$PATH" TMPDIR="$SANDBOX/tmp" OPSX_FLOW_START_TIMEOUT=2 \
+    ANTHROPIC_API_KEY=secret-key CLAUDE_CONFIG_DIR="/cfg/my 'dir'" ${JOB_ENV[@]+"${JOB_ENV[@]}"} \
+    "$WATCH" --change c1 "$SANDBOX/launcher.sh" "$@" 2>"$ERR")
+}
+
+# until_true COMMAND... : wait up to 5 seconds until it succeeds.
+until_true() {
+  local n
+  for ((n = 0; n < 100; n++)); do
+    "$@" 2>/dev/null && return
+    sleep 0.05
+  done
+  return 1
+}
+
+folders() {
+  find "$SANDBOX/tmp" -name 'opsx-review.*' | wc -l | tr -d ' '
+}
+
+session_gone() {
+  [[ $(open_sessions) == DRIVER ]]
+}
+
+test_job_review() {
+  review_sandbox
+  local rc=0 out
+  JOB_ENV=()
+  printf '{"findings": []}\n' >"$FAKE/report"
+  out="$(review --task 'a b' --run "it's 1")" || rc=$?
+  assert_eq "a review without findings exits 0" "0" "$rc"
+  assert_eq "its report is on stdout" '{"findings": []}' "$out"
+  assert_eq "revmux gets each argument and closes by itself" \
+    "<--task><a b><--run><it's 1><--auto-exit=30s>" "$(cat "$FAKE/args")"
+  assert "stderr has the link of the session" contains "agterm://session/NEW-2" "$(cat "$ERR")"
+  assert "the launcher does not run" test ! -e "$FAKE/launched"
+  assert "no overlay opens" lacks overlay "$(calls)"
+  assert "revmux runs in the caller's directory" contains "$(cd "$WORK" && pwd)" "$(head -1 "$FAKE/seen")"
+  assert "it finds what only the caller's PATH has" contains "$BIN/reviewer" "$(cat "$FAKE/seen")"
+  assert "it gets the caller's configuration" contains "CLAUDE_CONFIG_DIR=/cfg/my 'dir'" "$(cat "$FAKE/seen")"
+  assert "it gets no API key" lacks "secret-key" "$(cat "$FAKE/seen")"
+  assert "the command line shows no value" lacks "/cfg/" "$(calls)"
+  assert "the session closes by itself" until_true session_gone
+  assert "the script closed nothing" lacks "session close" "$(calls)"
+  assert_eq "its folder is gone" "0" "$(folders)"
+
+  echo 1 >"$FAKE/exit"
+  assert_eq "a review with findings exits 1" "1" "$(status_of review --task t --run 2 --auto-exit=5s)"
+  assert_eq "a chosen --auto-exit is kept" "<--task><t><--run><2><--auto-exit=5s>" "$(cat "$FAKE/args")"
+  JOB_ENV=(REVMUX_AUTO_EXIT=0)
+  assert_eq "it still exits 1" "1" "$(status_of review --task t --run 3)"
+  assert_eq "REVMUX_AUTO_EXIT=0 waits for the reader" "<--task><t><--run><3>" "$(cat "$FAKE/args")"
+  JOB_ENV=()
+
+  rm "$FAKE/report"
+  echo 2 >"$FAKE/exit"
+  assert_eq "a tool error exits 2" "2" "$(status_of review --task t --run 4)"
+  assert "revmux's error is on stderr" contains "revmux: some error" "$(cat "$ERR")"
+  assert "it is no failed start" lacks "without a window" "$(cat "$ERR")"
+  echo 0 >"$FAKE/exit"
+  assert_eq "an empty report never exits 0" "3" "$(status_of review --task t --run 5)"
+  assert_eq "each round ran once" "5" "$(wc -l <"$FAKE/runs" | tr -d ' ')"
+  assert "the last session closed" until_true session_gone
+  as_job "$COUNCIL" cleanup --change c1
+  assert_eq "cleanup removes the workspace" "" "$(workspaces)"
+  rm -rf "$SANDBOX"
+}
+
+test_job_review_refused() {
+  review_sandbox
+  JOB_ENV=()
+  # failed_start WHAT REASON : the last review opened no window, and why.
+  failed_start() {
+    assert "$1 is a failed start" \
+      contains "watch-review: background job without a window: $2" "$(cat "$ERR")"
+    assert_eq "$1 leaves no session" "DRIVER" "$(open_sessions)"
+    assert_eq "$1 leaves no workspace" "" "$(workspaces)"
+    assert_eq "$1 leaves no folder" "0" "$(folders)"
+  }
+  assert_eq "a review without agterm exits 3" "3" "$(FAKE_AGTERM_DOWN=1 status_of review --run 1)"
+  failed_start "no agterm" "agterm does not answer"
+  assert_eq "a refused session exits 3" "3" "$(FAKE_AGTERM_REFUSE=1 status_of review --run 1)"
+  failed_start "a refused session" "agterm opened no session"
+  assert_eq "a session that never starts exits 3" "3" "$(FAKE_AGTERM_ASLEEP=1 status_of review --run 1)"
+  failed_start "a sleeping display" "the session did not start its program"
+  JOB_ENV=(TMPDIR="$SANDBOX/none")
+  assert_eq "a folder that cannot be made exits 3" "3" "$(status_of review --run 1)"
+  failed_start "no folder" "no folder"
+  JOB_ENV=()
+  assert_eq "--no-tui exits 3" "3" "$(status_of review --run 1 --no-tui)"
+  assert "revmux never ran" test ! -e "$FAKE/runs"
+  assert "the launcher never ran" test ! -e "$FAKE/launched"
+  rm "$BIN/revmux"
+  # Only the system's folders and jq, so that no installed revmux is found.
+  mkdir "$SANDBOX/only"
+  ln -s "$(command -v jq)" "$SANDBOX/only/jq"
+  : >"$FAKE_AGTERM_DIR/calls"
+  JOB_ENV=(PATH="$SANDBOX/only:/usr/bin:/bin")
+  assert_eq "a missing revmux exits 127" "127" "$(status_of review --run 1)"
+  assert "it opens no session" lacks "session new" "$(calls)"
+  rm -rf "$SANDBOX"
+}
+
+test_job_review_running() {
+  review_sandbox
+  JOB_ENV=()
+  local wrapper rc command pidfile before
+  echo '{}' >"$FAKE/report"
+  # An open council shares the workspace.
+  in_job 'open_workspace_session c1 --cwd /' >/dev/null
+
+  touch "$FAKE/hold"
+  review --run 1 >"$SANDBOX/out" &
+  wrapper=$!
+  assert "revmux starts" until_true test -e "$FAKE/seen"
+  assert "the link is there while the review runs" contains "agterm://session/NEW-3" "$(cat "$ERR")"
+  assert_eq "the council and one review are open" "DRIVER,NEW-2,NEW-3" "$(open_sessions)"
+  command="$(sed -n 's/.*--command //p' "$FAKE_AGTERM_DIR/calls" | tail -1)"
+  pidfile="$(find "$SANDBOX/tmp" -name pid)"
+  before="$(cat "$pidfile")"
+  /bin/bash -c "exec $command" || true
+  assert_eq "a second run of the command runs no second review" "1" "$(wc -l <"$FAKE/runs" | tr -d ' ')"
+  assert_eq "it leaves the pid alone" "$before" "$(cat "$pidfile")"
+  assert "it writes no status" test ! -e "$(dirname "$pidfile")/status"
+  rm "$FAKE/hold"
+  rc=0
+  wait "$wrapper" || rc=$?
+  assert_eq "the first review ends as usual" "0" "$rc"
+  review --run 2 >/dev/null
+  assert "the second round has a session of its own" contains "agterm://session/NEW-4" "$(cat "$ERR")"
+  # shellcheck disable=SC2016
+  assert "only the council is left" until_true eval '[[ $(open_sessions) == DRIVER,NEW-2 ]]'
+
+  # The pane of the review closes and a split of the user survives it.
+  rm "$FAKE/seen"
+  touch "$FAKE/hold" "$FAKE_AGTERM_DIR/split-NEW-5"
+  : >"$FAKE_AGTERM_DIR/calls"
+  review --run 3 >/dev/null &
+  wrapper=$!
+  until_true test -e "$FAKE/seen"
+  kill -HUP -- "-$(cat "$FAKE_AGTERM_DIR/pid-NEW-5")"
+  rc=0
+  wait "$wrapper" || rc=$?
+  assert_eq "a review that closes early exits 3" "3" "$rc"
+  assert "the message says so" contains "closed before the review finished" "$(cat "$ERR")"
+  assert "it is no failed start" lacks "without a window" "$(cat "$ERR")"
+  assert "the session with the user's split stays" contains NEW-5 "$(open_sessions)"
+  assert "nothing was closed" lacks "session close" "$(calls)"
+  rm -rf "$SANDBOX"
+}
+
+# A signal stops the script and not the review.
+test_job_review_signal() {
+  local how job wrapper rc folder command
+  for how in process group; do
+    review_sandbox
+    JOB_ENV=()
+    touch "$FAKE/hold"
+    # shellcheck disable=SC2016  # perl's variables
+    (cd "$WORK" && as_job env PATH="$BIN:$PATH" TMPDIR="$SANDBOX/tmp" \
+      perl -e 'use POSIX; POSIX::setsid(); open F, ">", shift; print F $$; close F; exec @ARGV' \
+      "$SANDBOX/wrapper" "$WATCH" --change c1 "$SANDBOX/launcher.sh" --run 1 >/dev/null 2>"$ERR") &
+    job=$!
+    assert "$how: revmux starts" until_true test -e "$FAKE/seen"
+    wrapper="$(cat "$SANDBOX/wrapper")"
+    if [[ $how == group ]]; then kill -TERM -- "-$wrapper"; else kill -TERM "$wrapper"; fi
+    rc=0
+    wait "$job" || rc=$?
+    assert_eq "$how: the script exits with the signal's status" "143" "$rc"
+    assert "$how: it closes nothing" lacks "session close" "$(calls)"
+    assert "$how: the workspace stays" contains "c1 (job1)" "$(workspaces)"
+    assert_eq "$how: the folder stays" "1" "$(folders)"
+    folder="$(find "$SANDBOX/tmp" -name 'opsx-review.*')"
+    command="$(sed -n 's/.*--command //p' "$FAKE_AGTERM_DIR/calls")"
+    /bin/bash -c "exec $command" || true
+    rm "$FAKE/hold"
+    assert "$how: the review runs to its end" until_true test -e "$folder/status"
+    assert_eq "$how: revmux ran once" "1" "$(wc -l <"$FAKE/runs" | tr -d ' ')"
+    rm -rf "$SANDBOX"
+  done
+
+  # The session is there and its program has not started yet.
+  review_sandbox
+  JOB_ENV=()
+  (cd "$WORK" && FAKE_AGTERM_ASLEEP=1 as_job env PATH="$BIN:$PATH" TMPDIR="$SANDBOX/tmp" \
+    perl -e 'open F, ">", shift; print F $$; close F; exec @ARGV' \
+    "$SANDBOX/wrapper" "$WATCH" --change c1 "$SANDBOX/launcher.sh" --run 1 >/dev/null 2>"$ERR") &
+  job=$!
+  assert "before the start: the session opens" until_true grep -q 'agterm://' "$ERR"
+  kill -TERM "$(cat "$SANDBOX/wrapper")"
+  rc=0
+  wait "$job" || rc=$?
+  assert_eq "before the start: the signal's status" "143" "$rc"
+  assert_eq "before the start: the session stays" "DRIVER,NEW-2" "$(open_sessions)"
+  assert_eq "before the start: the folder stays" "1" "$(folders)"
+  assert "before the start: it is no failed start" lacks "without a window" "$(cat "$ERR")"
+  rm -rf "$SANDBOX"
+}
+
+# The launcher is not ours: a variable it adds later must be added here too.
+test_job_review_variables() {
+  local launcher theirs ours
+  launcher="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/revmux" -name launch-revmux.sh 2>/dev/null |
+    sort -V | tail -1)"
+  if [[ -z $launcher ]]; then
+    echo "skip - the forwarded variables: no revmux launcher is installed"
+    return
+  fi
+  # shellcheck disable=SC1003  # a backslash, no quote
+  theirs="$(sed -n '/^for _name in /,/; do$/p' "$launcher" | tr -d '\\' | sed 's/for _name in//; s/; do//' | xargs -n 1 | sort)"
+  ours="$(sed -n '/^forwarded=(/,/)$/p' "$WATCH" | sed 's/forwarded=(//; s/)//' | xargs -n 1 | sort)"
+  assert_eq "a review gets the variables that the launcher forwards" "$theirs" "$ours"
+}
+
 main() {
   test_manifests
   test_skill
@@ -1656,6 +2152,18 @@ main() {
   test_chair_git
   test_send
   test_wait
+  test_job_environment
+  test_job_problem
+  test_job_workspace
+  test_job_council
+  test_job_council_failures
+  test_council_mail
+  test_job_rules
+  test_job_review
+  test_job_review_refused
+  test_job_review_running
+  test_job_review_signal
+  test_job_review_variables
 
   printf '\nAll %d assertions passed.\n' "$PASS_COUNT"
 }

@@ -328,8 +328,8 @@ propose → branch → spec review ⟲ → apply → verify ⟲ → final review
 
 The reviews are [revmux](https://github.com/umputun/revmux) rounds. A
 finding with one obvious fix is fixed and committed. A finding with several
-valid fixes, or one that changes behavior or scope, needs a decision.
-Outside agterm the user gets it, one question at a time.
+valid fixes, or one that changes behavior or scope, needs a decision. You
+get it, one question at a time, unless a council can run.
 
 The propose step asks for an architecture decision in `design.md`: proceed,
 refactor first, or simplify, with the repository paths that support it. A
@@ -339,14 +339,24 @@ missing decision first. The propose step also asks `design.md` for the
 existing shared abstractions the change touches, each with one class: use
 it, extend it, narrow it, or go around it.
 
-Inside [agterm](https://github.com/umputun/agterm) a **council** decides
-instead. `scripts/council.sh` of the plugin opens a session next to the
-current one, splits it, and starts Claude Code on the left and Codex on the
-right. Both read the same context file and `council-rules.md`, debate
+Where [agterm](https://github.com/umputun/agterm) can be reached, a
+**council** decides instead. `scripts/council.sh` of the plugin opens a
+session next to the current one, splits it, and starts Claude Code on the
+left and Codex on the right. Both read the same context file and `council-rules.md`, debate
 through agterm's pane mailboxes, and the Claude member writes one decision
 file: the outcome, the reasons and the dissent for every question. The run
 applies the decisions, reuses the session for later questions, closes it at
 the end, and lists every question and its chosen solution in the report.
+
+A Claude Code **background job** runs under a daemon and has the environment
+of the terminal that first started the daemon, not of the one you look at. The
+skill then ignores the terminal's variables and opens its windows in an agterm
+workspace of its own, `opsx-flow: <change> (<job id>)`: one session for the
+council and one for the review that runs now. They do not take the focus; the
+skill gives you their links. At the end it removes the workspace if it is
+empty. This needs a running agterm with an open window on this machine. A
+window that mirrors another host is not used. Without one you get the
+questions.
 
 The Claude member runs on Fable, or on Opus when the Fable limit is nearly
 used (see [Fable or Opus](#fable-or-opus)).
@@ -541,6 +551,12 @@ starts revmux's launcher and gives it the variables that it needs in Rex.
 If the window does not open after a retry, that one round runs without it,
 and the skill tells you so and how to follow the log.
 
+In a background job the script does not use the launcher. It opens a session
+in the job's agterm workspace, and revmux is its main program, not an overlay.
+The session closes when revmux ends. If the script is stopped, the review goes
+on there. When agterm does not answer or does not start the session, for
+example while the display sleeps, the round runs without a window at once.
+
 The loop is short. After the first round and its fixes, one recheck runs
 on the fix commits if a major or critical finding was fixed, or if a fix
 changed a requirement, a scenario or the architecture decision. A major or
@@ -688,8 +704,9 @@ and `jq`.
 
 The council is optional. It needs agterm 0.40 or later, Codex, and the
 [two-agent-mailbox-chat](https://github.com/umputun/agterm/tree/master/cookbook/two-agent-mailbox-chat)
-recipe installed for both agents. Without any of them the skill asks the
-user, as it does outside agterm.
+recipe installed for both agents. It runs in an agterm session, or in a
+background job on a machine where agterm runs. Otherwise the skill asks the
+user.
 
 ### Install
 

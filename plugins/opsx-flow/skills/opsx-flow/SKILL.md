@@ -1,6 +1,6 @@
 ---
 name: opsx-flow
-description: Use after OpenSpec explore, when the user has decided to propose and wants the whole change driven to done, or says "opsx-flow", "drive this change", "propose and implement with review". Runs propose, a revmux spec review, apply, verify and a revmux implementation review in loops, fixes obvious findings, and gets a decision on the rest: inside agterm from a Claude + Codex council in a new session, elsewhere from the user, one question at a time. Can start later, e.g. "start from review after implementation".
+description: Use after OpenSpec explore, when the user has decided to propose and wants the whole change driven to done, or says "opsx-flow", "drive this change", "propose and implement with review". Runs propose, a revmux spec review, apply, verify and a revmux implementation review in loops, fixes obvious findings, and gets a decision on the rest: from a Claude + Codex council in a new agterm session where one can run, also from a background job, and otherwise from the user, one question at a time. Can start later, e.g. "start from review after implementation".
 argument-hint: "<what to propose> | start from <spec review|apply|verify|final review>"
 ---
 
@@ -16,8 +16,8 @@ propose → branch → spec review ⟲ → apply → verify ⟲ → final review
 ```
 
 Findings with one obvious fix are fixed on the spot. The others are decided
-by a council of two agents when the run is inside agterm, and by the user
-otherwise.
+by a council of two agents when `council.sh check` passes (see Council), and
+by the user otherwise.
 
 The spec review loop is short: one round, at most one recheck, and at most
 one more round that a decision asks for (steps 3 to 5).
@@ -341,7 +341,8 @@ were changes" test below is "did that step or loop commit".
       round never start another round for themselves.
     - If the final review committed anything, in the loop or in any
       abstractions round, go to step 7. Otherwise go to step 13.
-13. **Done.** Report.
+13. **Done.** Close the council, run `council.sh cleanup --change <change>`
+    (see Council), and report.
 
 If a fix in steps 8, 11 or 12 changes behavior that the specs describe,
 update the artifacts in the same commit (the `openspec-update-change`
@@ -501,9 +502,9 @@ The gate is the exit status: a zero exit with informational lines is
 valid. Start no review round and no apply while it fails. A failure with
 one repair is fixed like an obvious finding. A failure that two different
 repairs would settle, or whose repair changes the scope, is one question
-to the user, not to the council, also inside agterm: the failing edits
-are not committed, and a council needs a clean tree. After the answer,
-repair, validate again and commit.
+to the user, not to the council, also when `council.sh check` passes: the
+failing edits are not committed, and a council needs a clean tree. After the
+answer, repair, validate again and commit.
 
 ## Branch
 
@@ -544,8 +545,9 @@ Sort every finding into one of three groups:
   behavior, API, scope or UX that the user would notice. Fix it.
 - **Non-obvious** — two or more valid fixes, a change to behavior or scope,
   a contradiction with an earlier answer, a cost or risk trade-off, or
-  reviewers that disagree. Get a decision: from the council inside agterm
-  (see Council), from the user elsewhere (see Asking the user).
+  reviewers that disagree. Get a decision: from the council when
+  `council.sh check` passes (see Council), from the user otherwise (see
+  Asking the user).
 
 Findings that name the same failure and the same remedy are one finding,
 whatever places they cite: keep every place, take the highest severity
@@ -635,18 +637,29 @@ test that fails on the old code.
 
 ## Council
 
-Inside agterm the non-obvious findings of a triage go to a council, not to
-the user: a Claude Code and a Codex in a new agterm session beside this
-one. They debate through mailbox chat and choose a fix for each question.
+When `council.sh check` passes, the non-obvious findings of a triage go to a
+council, not to the user: a Claude Code and a Codex in a new agterm session.
+They debate through mailbox chat and choose a fix for each question.
 `council.sh` below is `${CLAUDE_PLUGIN_ROOT}/scripts/council.sh`; it does
 the agterm work. `${CLAUDE_PLUGIN_ROOT}/council-rules.md` holds the members' rules
 and the decision format.
 
 The council is optional. Before the first hand-over of a run, run
-`council.sh check`. Exit 5 means no council can run here (the run is not
-inside agterm, or agterm's `agtermctl`, `jq`, `codex` or `mailbox-chat.py`
-is missing): ask the user every non-obvious question of this run (see
-Asking the user), and name the reason once, in the report.
+`council.sh check`, and let its exit status decide, not what you know about
+the terminal. Exit 5 means no council can run here (its message says why: no
+agterm session, a missing `agtermctl`, `jq`, `codex` or `mailbox-chat.py`, or
+a background job that cannot reach agterm): ask the user every non-obvious
+question of this run (see Asking the user), and name the reason once, in the
+report.
+
+**A background job.** When `CLAUDE_JOB_DIR` is set, this session runs under
+Claude Code's daemon, and its `AGTERM_*`, `REX_*` and `TERM_PROGRAM` variables
+belong to the terminal that first started the daemon. Conclude nothing from
+them. The scripts ignore them and open the council and the reviews in an
+agterm workspace of the run, `opsx-flow: <change> (<job id>)`, beside whatever
+the user looks at and without taking the focus. Give the user the `link` that
+`start` prints at once. Never call `agtermctl` yourself: `council.sh` finds
+the right window. In any other session the council opens beside this one.
 
 The members only research and decide. `council.sh` starts them read-only:
 the chair can write in `.opsx-flow/` only, Codex in `.opsx-flow/` and in
@@ -694,7 +707,7 @@ task and the troubles in "Keep going" stay with the user.
    Leave the files of earlier attempts in place and never read a decision
    from them: a council that answers late must not be taken for the new one.
 2. **Hand it over.** First batch of the run:
-   `council.sh start --cwd <repo root> --name "council <change>" --context <absolute path>`.
+   `council.sh start --cwd <repo root> --name "council <change>" --change <change> --context <absolute path>`.
    When a question is about code in another checkout, add
    `--add-dir <its absolute path>` for each one, also when the user's
    `council-dirs.txt` may already cover it: a folder given twice counts
@@ -726,10 +739,10 @@ task and the troubles in "Keep going" stay with the user.
    the panes meanwhile.
 4. **Check the decision file**: one section for every ID of the batch, each
    ID once, each with one outcome. If something is missing: delete the
-   file and check that it is gone, then say what is missing in an
-   `agtermctl msg send --to <session>:<claudePane>`, then wait again on the
-   same path. This order matters: a fast corrected answer must not be the
-   file that gets deleted.
+   file and check that it is gone, then say what is missing with
+   `council.sh tell --session <id> --pane <claudePane> "<text>"`, then wait
+   again on the same path. This order matters: a fast corrected answer must
+   not be the file that gets deleted.
 5. **Apply the decisions one at a time, in order.** After each one, record
    it in the brief and look again at the rest of the batch, as after a
    user's answer: a decision whose question the applied change settled is
@@ -751,7 +764,10 @@ task and the troubles in "Keep going" stay with the user.
 
 One council session serves the whole run, however many batches it gets.
 Close it with `council.sh close --session <id>` when the run ends (step 13),
-when the user says stop, and before a new council replaces it. The debate
+when the user says stop, and before a new council replaces it. At the end of
+the run and when the user says stop, also without a council, run
+`council.sh cleanup --change <change>` after that: it removes the workspace of
+a background job if it is empty, and does nothing elsewhere. The debate
 goes with the session; the decision files keep the outcomes, the reasons
 and the dissent. A council's agreement authorizes nothing beyond the fix
 itself.
@@ -761,15 +777,15 @@ itself.
 | `start` exits 5 | No council can run here: ask the user, as after a failed `check` |
 | `start` exits 1 (it prints why and what the panes showed, and closes the session) | Write the batch again as a new attempt and run `start` once more |
 | `start` exits 1 and names a trust prompt | It prints the chair's pane. If the prompt names an `--add-dir` folder, run `start` again without that folder and keep the others, and name the folder in the report. If it names the repository itself or a folder of the user's `council-dirs.txt`, which no option can leave out, ask the user this batch's questions and name the folder. If the output does not show which folder it is, leave all `--add-dir` folders out and list them in the report |
-| `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --window "$AGTERM_WINDOW_ID" --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it. When the chair's pane shows a refusal because of a usage limit, do "A used-up limit" first |
+| `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `council.sh panes --session <id>`, close the session, write the batch again as a new attempt and `start` a new council for it. When the chair's pane shows a refusal because of a usage limit, do "A used-up limit" first |
 | `wait` exits 3 (the head commit or the worktree changed during the council) | Stop. Close the session, show the user `git status --short` and `git log -3 --oneline`, and ask what to do; apply no decision of that batch |
 | The second attempt fails too | Ask the user this batch's questions (see Asking the user) and say why the council did not run |
 
 ## Asking the user
 
-Use this outside agterm, for every question that a step or a rule of
-this skill reserves for the user, for a question the council escalated,
-and when the council could not run.
+Use this when `council.sh check` fails, for every question that a step or a
+rule of this skill reserves for the user, for a question the council
+escalated, and when the council could not run.
 
 Ask **one question per `AskUserQuestion` call**. Never batch them: an
 answer can settle, change or create the next questions, and the user may
@@ -826,11 +842,23 @@ Start the revmux skill's launcher through this plugin's wrapper, with the
 absolute path of that skill's `scripts/launch-revmux.sh` first:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/watch-review.sh" <launch-revmux.sh> --task <id> --run <name> [any revmux flag]
+"${CLAUDE_PLUGIN_ROOT}/scripts/watch-review.sh" --change <change> <launch-revmux.sh> --task <id> --run <name> [any revmux flag]
 ```
 
 The wrapper gives the launcher the variables that it needs in Rex, and
 changes nothing in agterm. Exit codes and output are the launcher's.
+
+In a background job (see Council) the launcher does not run. The wrapper opens
+an agterm session in the workspace of the run, which revmux fills and which
+closes when revmux ends. Output and exit codes mean the same. The user does
+not see that session by itself: after the launch read the command's stderr
+until it has the `agterm://session/` link or an error, for at most 60 seconds,
+and give the user the link. Then wait for the end as usual.
+
+When stderr has a line that begins with
+`watch-review: background job without a window:`, a second attempt would end
+the same way. Run this round headless at once, as in item 3 below, and quote
+that line as the error. The steps below are for every other failure.
 
 When the launcher exits 3 and the round's archive has no `findings.json`:
 
@@ -872,7 +900,8 @@ is in the newest session file under the Codex home
 A round can now take up to 90 minutes for the reviewers, plus synthesis
 and verification. Launch it as a background Bash command with `timeout`
 set to the largest value the tool allows. If the tool stops the launcher
-first, the review in the overlay goes on: read the round's
+first, the review in the overlay, or in the session of a background job,
+goes on: read the round's
 `findings.json` when it exists, as revmux's skill says, and do not start
 the round again while that review runs. Then treat the result as usual:
 a degraded round is run again (see Keep going).
@@ -889,12 +918,12 @@ user says stop. Handle trouble and continue:
 | A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer. A usage limit of the Claude reviewer is the exception: do "A used-up limit" |
 | A round of a shipped profile is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
 | A check of "The prompt tree" fails | Start no round. Ask the user and name the cause |
-| The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise do the steps in Watch mode |
+| The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise do the steps in Watch mode, which begin with the case of a background job that got no window |
 | revmux is not installed (exit 127) | Ask the user; the review steps cannot run without it |
 | Tests or linters fail after a fix | Find the cause and fix again, the same as a recurring finding |
 | The council fails to start or to answer | See the table in Council |
 | The same trouble happens three times in a row | Ask the user, with what was tried |
-| The user says stop | Stop and report where the run is |
+| The user says stop | Stop, close the council, run `council.sh cleanup --change <change>`, and report where the run is |
 
 ### A used-up limit
 
@@ -957,7 +986,8 @@ gating finding that the user chose to leave.
 Then list every question of the run, the superseded ones included:
 ID | question | decided by (council, user) | outcome | solution chosen |
 dissent. Name the decision files in `.opsx-flow/` that hold the reasons,
-and confirm that the council session is closed.
+and confirm that the council session is closed. In a background job say also
+whether the workspace is gone or what it still holds.
 If the members had commands refused, list them, each distinct command
 once: member | command | what it was for | the rule line to add. Write the
 rule line ready to paste into `~/.config/opsx-flow/council-allow.txt`, as narrow as the
