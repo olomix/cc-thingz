@@ -73,15 +73,23 @@ Fable limit can be repeated without a question.
 ## ADDED Requirements
 
 ### Requirement: A round that lost the Fable limit is repeated on Opus
-When a used-up Fable limit is the only model error of a degraded round of a
-shipped profile, and the rerun resolves the Claude reviewer to Opus, the
+When a used-up Fable limit, as the usage report names it after the refusal, is
+the only model error of a degraded round of a shipped profile, and the rerun resolves the Claude reviewer to Opus, the
 driver SHALL run the round again on Opus and SHALL NOT ask. In every other
 case the model error SHALL stay the user's question.
 
 #### Scenario: The Fable limit ran out during the round
-- **WHEN** the Claude reviewer ran on Fable and degraded, and the degrade reason or its raw log says that the usage limit was reached
+- **WHEN** the Claude reviewer ran on Fable and degraded, the degrade reason or its logs say that a usage limit was reached, and the usage report names the Fable limit
 - **THEN** the driver runs the round again with Opus forced and asks nothing
 - **AND** the later rounds of shipped profiles in the run also use Opus
+
+#### Scenario: The user forced Fable
+- **WHEN** the same happens in a run in which the user forced Fable
+- **THEN** the driver does the same and asks nothing
+
+#### Scenario: Another limit is reached on Fable
+- **WHEN** the Claude reviewer ran on Fable and was refused, and the refusal or the usage report names a shared limit, or the report does not tell which limit it was
+- **THEN** the driver asks the user before any rerun, names the limit and the shares it read, and does not force Opus
 
 #### Scenario: A limit is reached on Opus
 - **WHEN** the Claude reviewer ran on Opus and degraded because a usage limit was reached

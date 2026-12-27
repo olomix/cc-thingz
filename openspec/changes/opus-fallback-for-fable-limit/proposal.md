@@ -18,8 +18,11 @@ seconds and uses no tokens.
   threshold can be changed.
 - When the limit cannot be read, Fable stays, and the run says so.
 - The user can force either model, which skips the check.
-- A review round that degrades because the Fable limit ran out is run again
-  with Opus. Today every model error is a question to the user.
+- When the Fable limit runs out during a review round or a council, the work
+  is repeated on Opus without a question, also when the user forced Fable.
+  The report says so. Today every model error is a question to the user.
+- When the usage report shows that a limit of all Claude models ran out, or
+  does not show which one it was, the run asks: Opus may not help there.
 - The report names the model of each round and council that used Opus.
 - The abstractions round of the final review follows the same rule. It has
   the same Fable reviewer and would fail in the same way.

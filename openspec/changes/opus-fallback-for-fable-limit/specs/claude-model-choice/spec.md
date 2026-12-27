@@ -73,7 +73,8 @@ read the limit of the Claude Code profile that the member will run with.
 
 ### Requirement: The user can force the model
 The user SHALL be able to name Fable or Opus for a run, and opsx-flow SHALL
-then use that model at its effort without reading the limit.
+then use that model at its effort without reading the limit first. A forced
+Fable SHALL hold until its limit runs out during the run.
 
 #### Scenario: Opus is forced
 - **WHEN** the user forces Opus
@@ -82,6 +83,11 @@ then use that model at its effort without reading the limit.
 #### Scenario: Fable is forced
 - **WHEN** the user forces Fable and 99% of its limit is used
 - **THEN** the choice is Fable at effort `high`
+
+#### Scenario: The limit of a forced Fable runs out
+- **WHEN** the user forced Fable and its limit runs out during a round or a council
+- **THEN** the driver goes on with Opus for the rest of the run and asks nothing, also while the user's setting still names Fable
+- **AND** the report says that Fable was out of limits and that Opus was used
 
 #### Scenario: An unknown name
 - **WHEN** the user forces a name that is neither Fable nor Opus
@@ -102,8 +108,39 @@ later batch of a running council SHALL keep the model of its session.
 - **THEN** the chair starts with the model Fable at effort `high`
 
 #### Scenario: The limit runs out during a council
-- **WHEN** the chair stops because the Fable limit ran out, and the driver starts the second attempt
-- **THEN** the driver forces Opus for that start
+- **WHEN** the chair stopped because a usage limit was reached, and the usage report shows that it was the Fable limit
+- **THEN** the driver starts the second attempt with Opus forced and asks nothing
+
+#### Scenario: Another limit stops a council
+- **WHEN** the chair stopped because a usage limit was reached, and the usage report does not show that it was the Fable limit
+- **THEN** the driver asks the user before the second attempt and names the limit and the shares it read
+
+### Requirement: The usage report tells which limit ran out
+After a Claude member was refused because of a usage limit, opsx-flow SHALL
+read the usage report again and SHALL name the limit: shared, when a limit
+other than Fable's is used up; Fable, when its share is at or above the
+threshold and the limit for all models has room; unknown in every other case.
+A forced model SHALL NOT change the answer.
+
+#### Scenario: Only Fable is used up
+- **WHEN** the report shows 99% for Fable and 66% for all models
+- **THEN** the answer is Fable
+
+#### Scenario: A shared limit is used up
+- **WHEN** the report shows 100% for all models or for the session, and 99% for Fable
+- **THEN** the answer is shared
+
+#### Scenario: The Fable share is below the threshold
+- **WHEN** the report shows 60% for Fable and 50% for all models
+- **THEN** the answer is unknown
+
+#### Scenario: The report cannot be read
+- **WHEN** the report is missing, or has no line for Fable or for all models, or a share is no number
+- **THEN** the answer is unknown
+
+#### Scenario: No session line
+- **WHEN** the report has no line for the session and shows 99% for Fable and 66% for all models
+- **THEN** the answer is Fable
 
 ### Requirement: Review rounds run on the chosen model
 Before every round of a shipped profile the driver SHALL make the choice.
@@ -134,8 +171,8 @@ repository and outside the user's revmux configuration.
 ### Requirement: The model record survives a resume
 The driver SHALL write into the brief, when it happens, the model of each
 review round and each council with the reason, an unknown limit with its
-reason, and whether Opus is forced for the rest of the run. A resumed run
-SHALL go on with that record.
+reason, and whether Opus is forced for the rest of the run and by whom. A
+resumed run SHALL go on with that record, which wins over the user's setting.
 
 #### Scenario: A resume after the limit ran out
 - **WHEN** a run that forced Opus after a used-up Fable limit is resumed
@@ -149,6 +186,10 @@ could not be read.
 #### Scenario: A round on Opus
 - **WHEN** a review round ran on Opus because 99% of the Fable limit was used
 - **THEN** the report names the round, the model and that share
+
+#### Scenario: The limit ran out during the run
+- **WHEN** a round or a council was repeated on Opus after the Fable limit ran out
+- **THEN** the report says that Fable was out of limits and that Opus was used
 
 #### Scenario: An unknown limit
 - **WHEN** the limit could not be read in a run

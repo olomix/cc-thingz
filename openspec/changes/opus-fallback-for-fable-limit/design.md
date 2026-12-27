@@ -36,8 +36,11 @@ place.
 - `plugins/opsx-flow/revmux` (the shipped tree): use it. The copy is made
   from it, so the prompts have one source.
 - `${XDG_CACHE_HOME:-~/.cache}/opsx-flow`, the state folder of
-  `council.sh start`, with its removal of files older than a week: use it.
-  The copies go there and follow the same rule.
+  `council.sh start`: use it. The copies go there.
+- The removal of old files at `plugins/opsx-flow/scripts/council.sh:212`: go
+  around it. It is one inline line for single files, and `find -delete` does
+  not remove a folder that is not empty. `claude-model.sh` has a line of its
+  own, as `plugins/html-popup/skills/html-popup/scripts/html-popup.sh` has.
 - `CLAUDE_BIN` in `council.sh`, which the tests replace: use it, in the new
   script too.
 - `fake-council-tool.sh` in `tests/fixtures/`: extend it. It lacks an answer
@@ -63,8 +66,10 @@ place.
   stdout, and the reason on stderr.
 - `claude-model.sh tree <tree>` makes the same choice and prints the folder
   for `--config-dir`: `<tree>` itself for Fable, the path of a copy for Opus.
+- `claude-model.sh used-limit` prints `fable`, `shared` or `unknown`, and the
+  shares on stderr. It ignores `OPSX_FLOW_CLAUDE_MODEL`.
 
-`council.sh start` calls the first form, the driver the second. A rule in the
+`council.sh start` calls the first form, the driver the other two. A rule in the
 skill text alone was rejected: the model would parse the usage report by eye,
 and the tests could not cover it.
 
@@ -100,7 +105,9 @@ Alternatives:
 A check for 100% is too late: a round at 99% starts and then loses its
 reviewer after minutes of work. How much of the weekly limit one round uses
 was not measured, so 90 is a cautious guess. `OPSX_FLOW_FABLE_MAX` replaces it.
-`OPSX_FLOW_CLAUDE_MODEL=fable|opus` forces the model and skips the check.
+`OPSX_FLOW_CLAUDE_MODEL=fable|opus` forces the model and skips the check. A
+forced Fable starts at any share; once its limit has run out, the run goes on
+with Opus (the user's decision, Q1).
 
 ### A generated copy of the tree, not a second set of profiles
 
@@ -108,7 +115,10 @@ For Opus the script copies the tree to
 `${XDG_CACHE_HOME:-~/.cache}/opsx-flow/revmux-tree.XXXXXX`. In the front
 matter of each profile it replaces `claude/fable:<effort>` with
 `claude/opus:xhigh` and the entry name `fable` with `opus`, so that the
-findings name the real model. It then checks that no front matter names Fable
+findings name the real model. It copies with `cp -R`, never with `-p` or `-a`:
+those keep the source's date, and the cleanup would then delete a new copy of
+an old plugin. The cleanup takes only folders named `revmux-tree.` and six
+characters, which is what `mktemp` makes. The script then checks that no front matter names Fable
 and fails if one does.
 
 Shipped `opsx-spec-opus` profiles were rejected: they repeat two long prompt
@@ -140,17 +150,39 @@ next, so the driver sets it on each command from this record.
 
 ### When the limit runs out in the middle
 
-The report can lag behind, so the driver does not check again: it sets
-`OPSX_FLOW_CLAUDE_MODEL=opus` for the repeated round and for the rest of the
-run. The same holds for the second attempt of a council whose pane shows a
-used Fable limit. A limit reached on Opus is a question to the user, because
-it is a limit that Opus itself cannot avoid.
+The driver acts only on a real refusal: in the degrade reason, in the
+reviewer's logs, or in the chair's pane. A warning event is none. It tests in
+this order:
+
+1. Another model error in the same round: ask.
+2. The refusal itself names a shared limit (`five_hour` or `seven_day` in a
+   rejected `rate_limit_event`, or the message text): ask.
+3. `claude-model.sh used-limit` prints anything except `fable`: ask.
+4. The rerun does not resolve the reviewer to Opus (rounds only): ask.
+5. Otherwise write "Opus is forced for the rest of the run" into the brief,
+   and repeat the round or the council with `OPSX_FLOW_CLAUDE_MODEL=opus`.
+
+It makes no difference whether the check or the user chose Fable. A question
+offers Opus, a stop of the run, and for a council also the user's own answers.
+A limit reached on Opus is always a question.
+
+`used-limit` reads every line of the report that starts with `Current `:
+`shared` when a line other than Fable's is at 100%; `fable` when Fable is at
+or above the threshold and the line for all models is present with room;
+`unknown` for the rest.
+
+The raw log as the only signal was rejected. The type
+`seven_day_overage_included` appears only in the logs of Fable reviewers, but
+its name is not documented, no rejected event was ever recorded here, and the
+council has no such log.
 
 ## Risks / Trade-offs
 
 - [The text of `/usage` is not a stable interface] → An unknown limit keeps
-  Fable, as today, and the report says so. The repeat with Opus then still
-  handles a used limit.
+  Fable, as today, and the report says so. If Fable is then refused, the run
+  asks, also as today.
+- [The report can lag behind a refusal] → A question that was not needed, or
+  one lost round when a shared limit is used up and not shown yet.
 - [Opus also uses the limit of all models] → Accepted: the alternative is a
   round without a Claude reviewer.
 - [Two rounds of one loop can run on different models] → Accepted: the
@@ -158,4 +190,4 @@ it is a limit that Opus itself cannot avoid.
 - [In a round on Opus the reviewer and both stages are the same model] →
   Accepted: the Codex reviewer still gives the second vendor.
 - [A copy is deleted while a round uses it] → Only copies older than a week
-  are removed.
+  are removed, and a copy does not keep the date of its source.
