@@ -488,8 +488,14 @@ branch is a feature branch.
 - **On a feature branch, and the original prompt says where the change
   goes** ("add it to this branch", "branch off develop"): do that, without
   asking.
-- **On a feature branch, and the prompt does not say:** ask, as one
-  question with the current branch and its last commits as context:
+- **On a feature branch in a linked worktree, and the prompt does not
+  say:** stay on the current branch, without asking. The worktree was made
+  for this work, for example by `claude -w`. The worktree is linked when
+  `git rev-parse --path-format=absolute --git-dir` and the same command
+  with `--git-common-dir` print different paths.
+- **On a feature branch in the main worktree, and the prompt does not
+  say:** ask, as one question with the current branch and its last commits
+  as context:
   1. Create a new branch from the current one.
   2. Create a new branch from a long-lived branch (list the local ones; the
      new artifacts carry over the switch).
