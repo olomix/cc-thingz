@@ -22,6 +22,25 @@ claude --resume <session ID>
 ```
 ````
 
+For a session in a worktree under `<checkout>/.claude/worktrees/` the block is:
+
+````
+```bash
+# CLAUDE_CONFIG_DIR=<Claude config directory of the session>
+# worktree branch: <branch>
+# stops when the worktree is gone and this branch exists, because --worktree resets it: worktree-<directory>
+# to go on, restore the worktree on the branch you want, for example: git worktree add .claude/worktrees/<directory> <branch>
+cd <checkout> &&
+{ [ -e .claude/worktrees/<directory>/.git ] || ! env git show-ref --verify --quiet refs/heads/worktree-<directory>; } &&
+claude --worktree <name> --resume <session ID>
+```
+````
+
+For any other git worktree it is `cd <worktree> &&` and
+`claude --resume <session ID>`. A session that left its worktree gets the first
+form, with the directory it entered the worktree from, or the main checkout
+when that directory is inside the worktree.
+
 The check for an existing entry and the insert are done by a deterministic
 script, `P` below, in this skill's directory:
 
@@ -30,9 +49,9 @@ P="${CLAUDE_SKILL_DIR}/scripts/session-park.sh"
 "$P" <command> <args...>
 ```
 
-The script finds the session ID (`CLAUDE_CODE_SESSION_ID`), the directory the
-session started in (from the session transcript) and the Claude config
-directory by itself. Do not work them out by hand and do not edit the note
+The script finds the session ID (`CLAUDE_CODE_SESSION_ID`), the start
+directory or the worktree of the session (from the session transcript) and the
+Claude config directory by itself. Do not work them out by hand and do not edit the note
 yourself to add the entry.
 
 ## Steps
@@ -56,7 +75,7 @@ yourself to add the entry.
    - **No hit for a note the user named:** stop and ask. Do not fall back to
      another note and do not create one.
    - **No hit for the default title:** try a `text` search for
-     `claude --resume`. Use a hit only if the note is clearly a list of
+     `--resume`. Use a hit only if the note is clearly a list of
      sessions, not a note that mentions the command in passing. If there is
      still no list, create one with the `fsnotes` create playbook: title
      `Unfinished Claude sessions`, body just the `# Unfinished Claude sessions`
@@ -88,8 +107,13 @@ yourself to add the entry.
 - `session-park.sh newest <note-path>...` — print the absolute path of the
   most recently modified of the given notes.
 - `session-park.sh info [--session-id ID] [--dir DIR]` — print `id=…`,
-  `dir=…` and `config_dir=…` without touching any note; use it to answer
+  `dir=…` and `config_dir=…`, and `worktree=…` when the entry uses
+  `claude --worktree`, without touching any note; use it to answer
   "what is this session's ID?".
+
+`--dir` also turns the worktree lookup off: the entry is then `cd DIR` and
+plain `claude --resume`. For a session parked from another session, pass its
+ID with `--session-id`; an ended session counts as still in its worktree.
 
 A relative `<note-path>` is resolved against the notes directory only, never
 against the current directory.

@@ -4,8 +4,9 @@
 #
 # Usage:
 #   session-park.sh info [--session-id ID] [--dir DIR]
-#       Print `id=<session id>`, `dir=<session start directory>` and
-#       `config_dir=<Claude config directory>`.
+#       Print `id=<session id>`, `dir=<directory the entry changes to>` and
+#       `config_dir=<Claude config directory>`, and `worktree=<name>` when
+#       the entry resumes with `claude --worktree`.
 #   session-park.sh newest <note-path>...
 #       Print the absolute path of the most recently modified note.
 #   session-park.sh add [--session-id ID] [--dir DIR] <note-path> <title>
@@ -16,6 +17,12 @@
 # The session ID defaults to $CLAUDE_CODE_SESSION_ID. The directory defaults
 # to the first working directory in the session transcript, so the resumed
 # session starts where the original one did, whatever `cd` ran since.
+#
+# A session in a worktree under <checkout>/.claude/worktrees/ gets
+# `claude --worktree <name> --resume <id>`, run from <checkout>. Any other
+# worktree is entered with `cd`. A session that left its worktree gets the
+# directory it entered the worktree from, or <checkout> when that directory is
+# inside the worktree. --dir turns the worktree lookup off.
 #
 # A relative <note-path> is resolved against the FSNotes store only
 # ($FSNOTES_DIR, else the iCloud path), never against the current directory.
@@ -61,7 +68,8 @@ shell_quote() {
   local string="$1" escaped_quote="'\\''"
   local LC_ALL=C
   case "$string" in
-    '' | *[!A-Za-z0-9_./@%+=:,-]*)
+    # zsh expands an unquoted word that starts with `=` to a command path.
+    '' | =* | *[!A-Za-z0-9_./@%+=:,-]*)
       printf "'%s'" "${string//\'/$escaped_quote}"
       ;;
     *)
@@ -96,11 +104,10 @@ resolve_session_id() {
   printf '%s\n' "$id"
 }
 
-# transcript_start_dir <session-id> : print the first working directory
-# recorded in the session transcript. When it cannot, print nothing and say
-# why on stderr.
-transcript_start_dir() {
-  local id="$1" config_dir transcript dir
+# transcript_path <session-id> : print the path of the session transcript.
+# When there is none to read, print nothing and say why on stderr.
+transcript_path() {
+  local id="$1" config_dir transcript
   config_dir="$(claude_config_dir)" || return 1
   if ! command -v jq >/dev/null 2>&1; then
     printf 'session-park: jq is not installed, so the session transcript cannot be read\n' >&2
@@ -108,36 +115,159 @@ transcript_start_dir() {
   fi
   for transcript in "$config_dir"/projects/*/"$id".jsonl; do
     [[ -f "$transcript" ]] || continue
-    # The transcript is still being written; ignore a torn last line.
-    dir="$(jq -rn 'first(inputs | .cwd? // empty)' "$transcript" 2>/dev/null || true)"
-    if [[ -z "$dir" ]]; then
-      printf 'session-park: the transcript of session %s records no working directory\n' \
-        "$id" >&2
-      return 0
-    fi
-    printf '%s\n' "$dir"
+    printf '%s\n' "$transcript"
     return 0
   done
   printf 'session-park: no transcript for session %s under %s\n' \
     "$id" "$config_dir" >&2
 }
 
-# resolve_session_dir <override> <session-id> : print the directory to `cd`
-# into before `claude --resume`.
-resolve_session_dir() {
-  local dir="${1:-}" id="$2"
-  [[ -n "$dir" ]] || dir="$(transcript_start_dir "$id")" || return 1
-  if [[ -z "$dir" ]]; then
-    printf 'session-park: using the current directory; pass --dir if the session started elsewhere\n' >&2
-    dir="$PWD"
+# transcript_start_dir <transcript> : print the first working directory in
+# the transcript, or nothing. Fails when it holds a control character.
+transcript_start_dir() {
+  local out
+  # jq checks for control characters: $(...) would drop trailing newlines.
+  # The transcript is still being written; ignore a torn last line.
+  out="$(jq -rn 'first(inputs | .cwd? // empty)
+    | if test("\\p{Cc}") then "control" else "ok \(.)" end' \
+    "$1" 2>/dev/null || true)"
+  case "$out" in
+    control)
+      fail 'session directory contains a control character'
+      return 1
+      ;;
+    'ok '*)
+      printf '%s\n' "${out#ok }"
+      ;;
+  esac
+}
+
+# last_worktree <transcript> : print five lines about the last worktree in the
+# transcript: path, name, recorded branch (may be empty), original directory,
+# and `in` or `left`. Prints nothing when the session never used a worktree.
+last_worktree() {
+  local transcript="$1" marker='"type":"worktree-state"' start out
+  local usable='def usable: type == "object" and
+    ([.worktreePath, .worktreeName, .originalCwd]
+      | all(type == "string" and . != ""));'
+  # Claude repeats the state every few turns, so all that matters is near the
+  # end: parse only the marked lines, then only what follows the last of them.
+  start="$({ grep -nF "$marker" "$transcript" || true; } |
+    jq -rRn "$usable"' last(inputs | index(":") as $at
+      | .[:$at] as $line | .[$at + 1:] | fromjson?
+      | select(.type == "worktree-state" and (.worktreeSession | usable))
+      | $line) // empty')" || return 1
+  [[ -n "$start" ]] || return 0
+
+  # A null record alone does not mean the session left: exit writes one too.
+  # It left when it went on outside the worktree after the first null.
+  out="$(tail -n "+$start" "$transcript" |
+    { grep -F -e "$marker" -e '"cwd":' || true; } |
+    jq -rRn 'reduce (inputs | fromjson? | objects) as $r ({};
+        if .wt == null then .wt = $r.worktreeSession
+        elif $r.type == "worktree-state" then
+          if $r.worktreeSession == null then .unbound = true else . end
+        elif .unbound and ($r.cwd | type) == "string" then .cwd = $r.cwd
+        else . end)
+      | .wt.worktreePath as $path
+      | (if .cwd == null or .cwd == $path or (.cwd | startswith($path + "/"))
+         then "in" else "left" end) as $state
+      | [$path, .wt.worktreeName, (.wt.worktreeBranch // ""),
+         .wt.originalCwd, $state]
+      | if any(test("\\p{Cc}")) then "control" else .[] end')" || return 1
+  if [[ "$out" == control ]]; then
+    fail 'the worktree record of the session contains a control character'
+    return 1
   fi
-  case "$dir" in
+  printf '%s\n' "$out"
+}
+
+# worktree_branch <path> : print the branch checked out in the worktree.
+# Prints nothing when the path is not a worktree or HEAD is detached.
+worktree_branch() {
+  local path="$1" top
+  # In a leftover plain directory git would answer for the enclosing checkout.
+  [[ -e "$path/.git" ]] || return 0
+  top="$(git -C "$path" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [[ "$top" -ef "$path" ]] || return 0
+  git -C "$path" symbolic-ref --quiet --short HEAD 2>/dev/null || true
+}
+
+# resolve_target <dir-override> <session-id> : decide how to return to the
+# session. Sets
+#   target_dir       directory to `cd` into
+#   target_worktree  name for `claude --worktree`, or empty
+#   target_leaf      directory name of that worktree
+#   target_branch    branch of that worktree, or empty when unknown
+#   target_is_external  1 when target_dir is a worktree that --worktree
+#                    cannot name, else empty
+resolve_target() {
+  local override="$1" id="$2" transcript="" record=""
+  target_dir="$override"
+  target_worktree=""
+  target_leaf=""
+  target_branch=""
+  target_is_external=""
+
+  if [[ -z "$override" ]]; then
+    transcript="$(transcript_path "$id")" || return 1
+  fi
+  if [[ -n "$transcript" ]]; then
+    record="$(last_worktree "$transcript")" || return 1
+    if [[ -n "$record" ]]; then
+      resolve_worktree_target "$record"
+      return 0
+    fi
+    target_dir="$(transcript_start_dir "$transcript")" || return 1
+    [[ -n "$target_dir" ]] ||
+      printf 'session-park: the transcript of session %s records no working directory\n' \
+        "$id" >&2
+  fi
+
+  if [[ -z "$target_dir" ]]; then
+    printf 'session-park: using the current directory; pass --dir if the session started elsewhere\n' >&2
+    target_dir="$PWD"
+  fi
+  case "$target_dir" in
     *$'\n'*)
       fail 'session directory contains a newline'
       return 1
       ;;
   esac
-  printf '%s\n' "$dir"
+}
+
+# resolve_worktree_target <record> : set the target_* variables from the five
+# lines that last_worktree prints.
+resolve_worktree_target() {
+  local path name branch original state checkout=""
+  {
+    IFS= read -r path
+    IFS= read -r name
+    IFS= read -r branch
+    IFS= read -r original
+    IFS= read -r state
+  } <<< "$1"
+
+  if [[ "${path%/*}" == ?*/.claude/worktrees ]]; then
+    checkout="${path%/.claude/worktrees/*}"
+  fi
+
+  if [[ "$state" == left ]]; then
+    target_dir="$original"
+    if [[ -n "$checkout" && "$original/" == "$path/"* ]]; then
+      target_dir="$checkout"
+    fi
+  elif [[ -n "$checkout" ]]; then
+    target_dir="$checkout"
+    target_worktree="$name"
+    target_leaf="${path##*/}"
+    # The recorded branch is the one at entry; the session may have switched.
+    target_branch="$(worktree_branch "$path")"
+    [[ -n "$target_branch" ]] || target_branch="$branch"
+  else
+    target_dir="$path"
+    target_is_external=1
+  fi
 }
 
 # resolve_notes_dir : print the FSNotes store directory. Same resolution
@@ -312,12 +442,47 @@ run_locked() {
   return 1
 }
 
+# print_entry <title> <session-id> <config-dir> : print the note entry for the
+# resolved target. The fixed comment text must hold no shell syntax and the
+# comments must stay above `cd`: interactive zsh runs `#` lines by default.
+print_entry() {
+  local title="$1" id="$2" config_dir="$3" worktree_dir chain=""
+  printf '## %s\n' "$title"
+  printf '```bash\n'
+  printf '# CLAUDE_CONFIG_DIR=%s\n' "$(shell_quote "$config_dir")"
+  if [[ -n "$target_worktree" ]]; then
+    worktree_dir=".claude/worktrees/$target_leaf"
+    [[ -z "$target_branch" ]] ||
+      printf '# worktree branch: %s\n' "$(shell_quote "$target_branch")"
+    printf '# stops when the worktree is gone and this branch exists, because --worktree resets it: %s\n' \
+      "$(shell_quote "worktree-$target_leaf")"
+    [[ -z "$target_branch" ]] ||
+      printf '# to go on, restore the worktree on the branch you want, for example: git worktree add %s %s\n' \
+        "$(shell_quote "$worktree_dir")" "$(shell_quote "$target_branch")"
+  fi
+  [[ -z "$target_worktree$target_is_external" ]] || chain=' &&'
+  printf 'cd %s%s\n' "$(shell_quote "$target_dir")" "$chain"
+  if [[ -n "$target_worktree" ]]; then
+    # `env git` cannot be a function, an alias or a stale hash entry: a git
+    # that fails to start would turn `!` into a pass.
+    printf '{ [ -e %s ] || ! env git show-ref --verify --quiet %s; } &&\n' \
+      "$(shell_quote "$worktree_dir/.git")" \
+      "$(shell_quote "refs/heads/worktree-$target_leaf")"
+    printf 'claude --worktree %s --resume %s\n' \
+      "$(shell_quote "$target_worktree")" "$id"
+  else
+    printf 'claude --resume %s\n' "$id"
+  fi
+  printf '```\n'
+}
+
 cmd_info() {
-  local id dir config_dir
+  local id config_dir
   id="$(resolve_session_id "$opt_session_id")" || return 1
-  dir="$(resolve_session_dir "$opt_dir" "$id")" || return 1
+  resolve_target "$opt_dir" "$id" || return 1
   config_dir="$(claude_config_dir)" || return 1
-  printf 'id=%s\ndir=%s\nconfig_dir=%s\n' "$id" "$dir" "$config_dir"
+  printf 'id=%s\ndir=%s\nconfig_dir=%s\n' "$id" "$target_dir" "$config_dir"
+  [[ -z "$target_worktree" ]] || printf 'worktree=%s\n' "$target_worktree"
 }
 
 cmd_newest() {
@@ -340,7 +505,7 @@ cmd_add() {
     usage
     return 2
   fi
-  local note title id dir config_dir heading
+  local note title id config_dir heading
   note="$(resolve_note_path "$1")" || return 1
   title="$(clean_title "$2")" || return 1
   id="$(resolve_session_id "$opt_session_id")" || return 1
@@ -350,18 +515,11 @@ cmd_add() {
     return 0
   fi
 
-  dir="$(resolve_session_dir "$opt_dir" "$id")" || return 1
+  resolve_target "$opt_dir" "$id" || return 1
   config_dir="$(claude_config_dir)" || return 1
 
   WORK_DIR="$(mktemp -d)"
-  {
-    printf '## %s\n' "$title"
-    printf '```bash\n'
-    printf '# CLAUDE_CONFIG_DIR=%s\n' "$(shell_quote "$config_dir")"
-    printf 'cd %s\n' "$(shell_quote "$dir")"
-    printf 'claude --resume %s\n' "$id"
-    printf '```\n'
-  } > "$WORK_DIR/entry"
+  print_entry "$title" "$id" "$config_dir" > "$WORK_DIR/entry"
   insert_entry "$note" "$WORK_DIR/entry" > "$WORK_DIR/note"
   if ! parked_heading "$WORK_DIR/note" "$id" >/dev/null; then
     fail "could not build the new content of $note; it is unchanged"
