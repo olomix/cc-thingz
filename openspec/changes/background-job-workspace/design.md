@@ -137,7 +137,9 @@ the same job gets its own workspace.
 - In a background job `send`, `wait`, `close`, `tell` and `panes` set `win`
   to the window of their session after the arguments are read, in the calling
   shell. Outside one `win` stays `AGTERM_WINDOW_ID`. One lookup for each
-  command is enough: agterm cannot move a session to another window.
+  command is enough: agterm cannot move a session to another window. A lookup
+  that finds nothing or fails does not end `wait`: a finished decision and a
+  changed worktree still win over a closed session, as today.
 - `abandon_start` also removes the empty workspace.
 - `tell --session SID --pane PANE TEXT` mails one member, and
   `panes --session SID` prints the text of both panes. `SKILL.md` uses them
@@ -167,8 +169,8 @@ In a background job the script does not call the launcher:
    agterm no mode runs the review a second time.
 4. Print the link on stderr. Wait for the status file, or for the end of the
    PID; 30 seconds without a PID count as a failed start.
-5. Print the report and exit with the status. An empty report changes 0 and 1
-   into 3.
+5. Print the report and exit with the status. Without a report, print what
+   revmux wrote to stderr, and change 0 and 1 into 3.
 
 The script keeps the ID of the session it opened. On every end without a
 status it closes that session, if it still exists, and after a failed start it
