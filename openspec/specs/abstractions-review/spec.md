@@ -108,7 +108,7 @@ revmux task of its own that the loop never uses.
 
 #### Scenario: The round runs first
 - **WHEN** the driver starts the final review
-- **THEN** it runs the round with `--profile=opsx-impl-abstractions` and the shipped tree as `--config-dir` before the first round of the loop
+- **THEN** it runs the round with `--profile=opsx-impl-abstractions` and the shipped tree, or its Opus copy when the model choice is Opus, as `--config-dir` before the first round of the loop
 - **AND** the round's revmux task is not the task of the loop
 
 #### Scenario: A run that starts at the final review
