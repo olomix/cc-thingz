@@ -286,7 +286,9 @@ The session ID comes from `CLAUDE_CODE_SESSION_ID`. The directory is the one
 the session started in, read from the session transcript, so the resumed
 session starts in the same place; a later `cd` inside the session does not
 change it. For a session in a worktree the last worktree in the transcript
-decides. `--session-id` and `--dir` override both. The comment line records
+decides. A session that left its worktree gets the directory it entered the
+worktree from, or the main checkout when that directory is inside the
+worktree. `--session-id` and `--dir` override both. The comment line records
 which Claude config directory (profile) owns the session; it is a comment
 because the profile is normally selected outside the command, for example by
 direnv.

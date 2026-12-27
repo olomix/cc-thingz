@@ -20,7 +20,9 @@
 #
 # A session in a worktree under <checkout>/.claude/worktrees/ gets
 # `claude --worktree <name> --resume <id>`, run from <checkout>. Any other
-# worktree is entered with `cd`. --dir turns the worktree lookup off.
+# worktree is entered with `cd`. A session that left its worktree gets the
+# directory it entered the worktree from, or <checkout> when that directory is
+# inside the worktree. --dir turns the worktree lookup off.
 #
 # A relative <note-path> is resolved against the FSNotes store only
 # ($FSNOTES_DIR, else the iCloud path), never against the current directory.
@@ -66,7 +68,8 @@ shell_quote() {
   local string="$1" escaped_quote="'\\''"
   local LC_ALL=C
   case "$string" in
-    '' | *[!A-Za-z0-9_./@%+=:,-]*)
+    # zsh expands an unquoted word that starts with `=` to a command path.
+    '' | =* | *[!A-Za-z0-9_./@%+=:,-]*)
       printf "'%s'" "${string//\'/$escaped_quote}"
       ;;
     *)

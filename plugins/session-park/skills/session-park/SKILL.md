@@ -37,7 +37,9 @@ claude --worktree <name> --resume <session ID>
 ````
 
 For any other git worktree it is `cd <worktree> &&` and
-`claude --resume <session ID>`.
+`claude --resume <session ID>`. A session that left its worktree gets the first
+form, with the directory it entered the worktree from, or the main checkout
+when that directory is inside the worktree.
 
 The check for an existing entry and the insert are done by a deterministic
 script, `P` below, in this skill's directory:

@@ -17,6 +17,10 @@ SESSION_ID="11111111-2222-3333-4444-555555555555"
 
 # The user's signing and hook settings must not reach the fixture repository.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# Neither may a repository that the caller selected, for example a git hook.
+while read -r name; do
+  unset "$name"
+done < <(git rev-parse --local-env-vars)
 
 PASS_COUNT=0
 
@@ -381,6 +385,25 @@ test_worktree_target() {
     set_transcript
   assert_target "a worktree entered later is found" /work/project a
 
+  { worktree_record "$WT_ROOT/a" a; cwd_record /work/project; } |
+    set_transcript
+  assert_target "a cd out of the active worktree does not leave it" \
+    /work/project a
+  {
+    worktree_record "$WT_ROOT/a" a
+    cwd_record /work/project
+    unbound_record
+  } | set_transcript
+  assert_target "a cd before the session ended does not leave the worktree" \
+    /work/project a
+  {
+    worktree_record "$WT_ROOT/a" a
+    unbound_record
+    cwd_record "$WT_ROOT/a"
+    cwd_record /work/project
+  } | set_transcript
+  assert_target "the last directory without a worktree decides" /work/project
+
   worktree_record "$WT_ROOT/a" a worktree-a "$WT_ROOT/a" | set_transcript
   assert_target "a worktree as its own original directory gives the checkout" \
     /work/project a
@@ -511,6 +534,14 @@ test_worktree_entry() {
   assert_eq "the guard uses the directory name, not the worktree name" \
     "$(guarded_block /work/project team+feature team/feature worktree-team+feature)" \
     "$(parked_block)"
+
+  # zsh expands an unquoted word that starts with `=` to a command path.
+  worktree_record "$WT_ROOT/a" a '=git' | set_transcript
+  block="$(parked_block)"
+  assert "a branch that starts with = is quoted in the branch comment" \
+    grep -qxF "# worktree branch: '=git'" <<< "$block"
+  assert "a branch that starts with = is quoted in the restore command" \
+    contains "git worktree add .claude/worktrees/a '=git'" "$block"
 
   worktree_record "$WT_ROOT/a" a '' | set_transcript
   block="$(parked_block)"
