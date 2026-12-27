@@ -1,0 +1,30 @@
+# Tasks
+
+## 1. The model choice
+
+- [ ] 1.1 Extend `tests/fixtures/fake-council-tool.sh` with an answer to the usage command that a variable sets (a share, no Fable line, invalid output, an error, a hang) and a record of its calls; verify that `tests/opsx-flow_test.sh` still passes
+- [ ] 1.2 Add `plugins/opsx-flow/scripts/claude-model.sh` with `choose`, `OPSX_FLOW_FABLE_MAX` and `OPSX_FLOW_CLAUDE_MODEL`; verify with tests for 99, 90 and 89 percent, a high shared limit, another threshold, an invalid threshold, each forced name, a wrong name, and each case of an unknown limit, the hang with a shortened timeout
+- [ ] 1.3 Test that the usage command carries `--safe-mode` and `--no-session-persistence`, runs without `ANTHROPIC_API_KEY`, keeps `CLAUDE_CONFIG_DIR`, and does not run when the model is forced
+- [ ] 1.4 Run `shellcheck` on the new script and the fixture, and run `claude-model.sh choose` once against the real Claude Code; verify that its share equals the one `/usage` shows
+- [ ] 1.5 Describe the choice, the threshold and both variables in the opsx-flow section of `README.md`; verify that each name matches the script
+
+## 2. The council
+
+- [ ] 2.1 Let `council.sh start` take the chair's model and effort from `claude-model.sh choose` and add `claudeModel` to its JSON; verify with tests of the launch line and the JSON for Fable, for Opus and for an unknown limit, and with `shellcheck`
+- [ ] 2.2 In the Council section of `SKILL.md`, record the chair's model in the brief, and add to the trouble table that the second attempt sets `OPSX_FLOW_CLAUDE_MODEL=opus` when the chair's pane shows a used Fable limit; verify with text tests in `tests/opsx-flow_test.sh`
+- [ ] 2.3 Name the chair's model in the council part of `README.md`; verify by reading it against `council.sh`
+
+## 3. The review rounds
+
+- [ ] 3.1 Add `claude-model.sh tree <tree>` with the copy, the replacement in the front matter, the check that no Fable is left and the removal of copies older than a week; verify with tests that Fable returns the given path and makes no copy, and that the Opus copy differs from the tree only in the model and entry name lines
+- [ ] 3.2 Extend `test_spec_review_resolves`: revmux resolves both profiles of the Opus copy with the Claude reviewer as `opus xhigh` and the other runners unchanged; verify that the test passes with revmux installed and skips without it
+- [ ] 3.3 In "The prompt tree" of `SKILL.md`, get the folder of each round from `claude-model.sh tree` after the comparison with the base, and use it for `--config-dir` in the configuration check, the preflight and every command of the round; verify with text tests
+- [ ] 3.4 In "Keep going" of `SKILL.md`, separate a used Fable limit (repeat with `OPSX_FLOW_CLAUDE_MODEL=opus`, also for the rest of the run, no question) from the other model errors and from a limit reached on Opus (ask); verify with text tests
+- [ ] 3.5 In the Report section of `SKILL.md`, name each round and council that ran on Opus with the reason, and an unknown limit once; verify with text tests
+- [ ] 3.6 Update the spec review and final review parts of `README.md`, the line about `claude/fable:high` included; verify by reading them against `SKILL.md`
+
+## 4. Integration
+
+- [ ] 4.1 Set the version in `plugins/opsx-flow/.claude-plugin/plugin.json` to 0.7.0; verify that `tests/opsx-flow_test.sh` and `tests/architecture-index_test.sh` pass
+- [ ] 4.2 With the real tools and `OPSX_FLOW_CLAUDE_MODEL=opus`, run `revmux config` and the revmux skill's `preflight.sh opsx-spec` with the folder from `claude-model.sh tree`; verify that both succeed
+- [ ] 4.3 Run `openspec validate opus-fallback-for-fable-limit --type change --strict --no-interactive`; verify that it passes

@@ -1,0 +1,143 @@
+# Design
+
+## Context
+
+See proposal.md for the motivation. Fable is named in two places:
+
+- `plugins/opsx-flow/scripts/council.sh:240` starts the chair with
+  `claude --model fable --effort high`.
+- `plugins/opsx-flow/revmux/prompts/profiles/opsx-spec.md:3` and
+  `opsx-impl-abstractions.md:3` set `model: claude/fable:high`. The roster
+  entry `fable` inherits it. Synthesis and verify name `claude/opus:high`.
+
+revmux 0.6.2 has no flag that replaces a model: it comes from the profile.
+
+Checked on 2026-12-27 with Claude Code 2.1.358 and the installed revmux:
+
+- `claude -p "/usage" --output-format json` gives a JSON object with
+  `num_turns: 0`, zero tokens and, in `result`, the line
+  `Current week (Fable): 99% used · resets Dec 28 at 3pm (…)`. It took 3.5 s,
+  and 1.3 s with `--safe-mode`, which loads no hooks, plugins or MCP servers.
+- With `ANTHROPIC_API_KEY` set, the answer has no limit lines.
+- A copy of the tree with `claude/opus:xhigh` in place of
+  `claude/fable:high` resolves in `revmux config --config-dir <copy>`.
+
+## Architecture decision
+
+**Proceed.** The existing parts fit. `council.sh` already builds the chair's
+launch line from variables, and `council.sh` and `watch-review.sh` show the
+place for a script that the skill calls (`plugins/opsx-flow/scripts/`). The
+skill already passes the prompt tree as a path, `<tree>` in
+`plugins/opsx-flow/skills/opsx-flow/SKILL.md`, so another folder can take its
+place.
+
+## Abstractions this change touches
+
+- `plugins/opsx-flow/revmux` (the shipped tree): use it. The copy is made
+  from it, so the prompts have one source.
+- `${XDG_CACHE_HOME:-~/.cache}/opsx-flow`, the state folder of
+  `council.sh start`, with its removal of files older than a week: use it.
+  The copies go there and follow the same rule.
+- `CLAUDE_BIN` in `council.sh`, which the tests replace: use it, in the new
+  script too.
+- `fake-council-tool.sh` in `tests/fixtures/`: extend it. It lacks an answer
+  to the usage command.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One place that decides the model, for the council and for revmux.
+- A failed check never stops a run.
+
+**Non-Goals:**
+- No choice for Codex, and no third model after Opus.
+- No change of model inside a running round or a running council session.
+
+## Decisions
+
+### One script, `claude-model.sh`
+
+- `claude-model.sh choose` prints one line, `fable high` or `opus xhigh`, on
+  stdout, and the reason on stderr.
+- `claude-model.sh tree <tree>` makes the same choice and prints the folder
+  for `--config-dir`: `<tree>` itself for Fable, the path of a copy for Opus.
+
+`council.sh start` calls the first form, the driver the second. A rule in the
+skill text alone was rejected: the model would parse the usage report by eye,
+and the tests could not cover it.
+
+### Read the limit from `claude -p "/usage"`
+
+The command is
+`claude -p "/usage" --safe-mode --no-session-persistence --output-format json`
+with stdin from `/dev/null`, without `ANTHROPIC_API_KEY`, under a 30 second
+alarm (`perl -e 'alarm shift; exec @ARGV'`, because macOS has no `timeout`).
+The share is the number before `% used` on the line of `.result` that starts
+with `Current week (` and names Fable inside the parentheses. The environment
+is otherwise unchanged, so `CLAUDE_CONFIG_DIR` selects the profile.
+revmux removes the API key from its agents too, so the check and the reviewer
+look at the same account.
+
+Alternatives:
+- `rate_limits` in the status line input: it exists only in an interactive
+  session, and the fields this setup reads, `five_hour` and `seven_day`, are
+  not the Fable limit.
+- A small Fable prompt as a probe: it uses the limit it measures, and it
+  succeeds at 99%.
+- `claude --fallback-model opus`: its help covers a model that is "busy or
+  unavailable" and does not mention a used limit; it cannot change the
+  effort, and revmux does not pass it.
+- The usage HTTP endpoint with the stored credentials: a script must not
+  handle the token.
+
+### The threshold is 90 percent
+
+A check for 100% is too late: a round at 99% starts and then loses its
+reviewer after minutes of work. How much of the weekly limit one round uses
+was not measured, so 90 is a cautious guess. `OPSX_FLOW_FABLE_MAX` replaces it.
+`OPSX_FLOW_CLAUDE_MODEL=fable|opus` forces the model and skips the check.
+
+### A generated copy of the tree, not a second set of profiles
+
+For Opus the script copies the tree to
+`${XDG_CACHE_HOME:-~/.cache}/opsx-flow/revmux-tree.XXXXXX`. In the front
+matter of each profile it replaces `claude/fable:<effort>` with
+`claude/opus:xhigh` and the entry name `fable` with `opus`, so that the
+findings name the real model. It then checks that no front matter names Fable
+and fails if one does.
+
+Shipped `opsx-spec-opus` profiles were rejected: they repeat two long prompt
+bodies, a project's own `opsx-spec` would no longer apply to the round, and
+the comparison with the base would need more cases.
+
+The driver resolves the source tree first, the base's tree included, compares
+it with the base, and only then asks the script for the folder of this round.
+All commands of one round use that one folder.
+
+### When the choice is made
+
+Once before each round of a shipped profile and once in each
+`council.sh start`. A choice for the whole run would be wrong after hours of
+work. `council.sh send` keeps the session and its model.
+
+### When the limit runs out in the middle
+
+The report can lag behind, so the driver does not check again: it sets
+`OPSX_FLOW_CLAUDE_MODEL=opus` for the repeated round and for the rest of the
+run. The same holds for the second attempt of a council whose pane shows a
+used Fable limit. A limit reached on Opus is a question to the user, because
+it is a limit that Opus itself cannot avoid.
+
+## Risks / Trade-offs
+
+- [The text of `/usage` is not a stable interface] → An unknown limit keeps
+  Fable, as today, and the report says so. The repeat with Opus then still
+  handles a used limit.
+- [Opus also uses the limit of all models] → Accepted: the alternative is a
+  round without a Claude reviewer.
+- [Two rounds of one loop can run on different models] → Accepted: the
+  prompts are the same, and the report names the model of each.
+- [In a round on Opus the reviewer and both stages are the same model] →
+  Accepted: the Codex reviewer still gives the second vendor.
+- [A copy is deleted while a round uses it] → Only copies older than a week
+  are removed.

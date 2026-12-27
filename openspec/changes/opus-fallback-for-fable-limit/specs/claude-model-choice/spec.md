@@ -1,0 +1,144 @@
+# Spec Delta
+
+## Purpose
+
+Defines how opsx-flow chooses the model of the Claude members it starts, the
+reviewer of a shipped profile and the chair of the council, so that a used-up
+Fable limit does not stop a run.
+
+## ADDED Requirements
+
+### Requirement: A nearly used Fable limit selects Opus
+opsx-flow SHALL read the share of the weekly Fable limit that is used, as
+Claude Code reports it, and SHALL choose Opus at effort `xhigh` when that
+share is at or above the threshold, and Fable at effort `high` below it. The
+threshold SHALL be 90 percent unless the user sets another one.
+
+#### Scenario: The limit is nearly used
+- **WHEN** Claude Code reports 99% of the Fable limit as used
+- **THEN** the choice is Opus at effort `xhigh`
+
+#### Scenario: The limit is at the threshold
+- **WHEN** Claude Code reports 90% of the Fable limit as used and the user set no threshold
+- **THEN** the choice is Opus at effort `xhigh`
+
+#### Scenario: The limit has room
+- **WHEN** Claude Code reports 89% of the Fable limit as used and the user set no threshold
+- **THEN** the choice is Fable at effort `high`
+
+#### Scenario: Only the shared limit is high
+- **WHEN** Claude Code reports 95% of the limit for all models and 40% of the Fable limit as used
+- **THEN** the choice is Fable at effort `high`
+
+#### Scenario: The user's threshold
+- **WHEN** the user set the threshold to 50 and Claude Code reports 60% of the Fable limit as used
+- **THEN** the choice is Opus at effort `xhigh`
+
+#### Scenario: A threshold that is not a percentage
+- **WHEN** the user set the threshold to a value that is not a whole number from 0 to 100
+- **THEN** the choice uses 90 and prints a warning that names the value
+
+### Requirement: An unknown limit keeps Fable
+When the used share of the Fable limit cannot be read, opsx-flow SHALL choose
+Fable at effort `high` and SHALL print why the limit is unknown. The check
+SHALL end within 30 seconds and SHALL NOT stop a round or a council.
+
+#### Scenario: The report has no Fable line
+- **WHEN** Claude Code answers and the answer has no line for the Fable limit
+- **THEN** the choice is Fable at effort `high`, and a message says that the limit is unknown
+
+#### Scenario: The command fails
+- **WHEN** the usage command exits with an error or prints no valid answer
+- **THEN** the choice is Fable at effort `high`, and a message says that the limit is unknown
+
+#### Scenario: The command hangs
+- **WHEN** the usage command gives no answer within 30 seconds
+- **THEN** the command is stopped, and the choice is Fable at effort `high`
+
+### Requirement: The check costs nothing and leaves nothing behind
+The check SHALL send no prompt to a model, SHALL save no session, and SHALL
+read the limit of the Claude Code profile that the member will run with.
+
+#### Scenario: A run of the check
+- **WHEN** the check runs
+- **THEN** it only asks Claude Code for its usage report, and no session of it can be resumed
+
+#### Scenario: Another profile
+- **WHEN** the driver runs with its own Claude Code configuration directory
+- **THEN** the check reads the limit of that configuration
+
+#### Scenario: An API key in the environment
+- **WHEN** an Anthropic API key is set in the environment
+- **THEN** the check still reads the limit of the subscription
+
+### Requirement: The user can force the model
+The user SHALL be able to name Fable or Opus for a run, and opsx-flow SHALL
+then use that model at its effort without reading the limit.
+
+#### Scenario: Opus is forced
+- **WHEN** the user forces Opus
+- **THEN** the choice is Opus at effort `xhigh`, and the usage command does not run
+
+#### Scenario: Fable is forced
+- **WHEN** the user forces Fable and 99% of its limit is used
+- **THEN** the choice is Fable at effort `high`
+
+#### Scenario: An unknown name
+- **WHEN** the user forces a name that is neither Fable nor Opus
+- **THEN** the choice fails with an error that names the two valid names
+
+### Requirement: The council chair runs on the chosen model
+Each start of a council SHALL make the choice again and SHALL start the chair
+with that model and effort. The result of the start SHALL name the model. A
+later batch of a running council SHALL keep the model of its session.
+
+#### Scenario: A council starts with a used limit
+- **WHEN** a council starts and the choice is Opus
+- **THEN** the chair starts with the model Opus at effort `xhigh`
+- **AND** the result of the start names Opus as the chair's model
+
+#### Scenario: A council starts with room in the limit
+- **WHEN** a council starts and the choice is Fable
+- **THEN** the chair starts with the model Fable at effort `high`
+
+#### Scenario: The limit runs out during a council
+- **WHEN** the chair stops because the Fable limit ran out, and the driver starts the second attempt
+- **THEN** the driver forces Opus for that start
+
+### Requirement: Review rounds run on the chosen model
+Before every round of a shipped profile the driver SHALL make the choice.
+When it is Opus, the round SHALL run from a copy of the shipped tree in which
+each reviewer on Fable runs on Opus at effort `xhigh` and is named after it.
+Nothing else in the copy SHALL differ. The copy SHALL lie outside the
+repository and outside the user's revmux configuration.
+
+#### Scenario: Opus takes the place of Fable
+- **WHEN** a round of a shipped profile starts and the choice is Opus
+- **THEN** revmux resolves the Claude reviewer of that profile as Opus at effort `xhigh`
+- **AND** the Codex reviewer, both stages, the lenses and the profile body are those of the shipped tree
+
+#### Scenario: Fable has room
+- **WHEN** a round of a shipped profile starts and the choice is Fable
+- **THEN** the round runs from the shipped tree itself and no copy is made
+
+#### Scenario: The checks before a round
+- **WHEN** the round runs from a copy
+- **THEN** the configuration check and the preflight run against the copy
+- **AND** the comparison with the base of the implementation, where it applies, is made on the tree the copy was made from
+
+#### Scenario: The project replaces the profile
+- **WHEN** the project's `.revmux/` holds its own profile with a shipped name
+- **THEN** the round runs that profile with the models it names
+
+### Requirement: The report names each change of model
+The final report SHALL name every review round and every council that ran on
+Opus in place of Fable, with the reason, and SHALL say once when the limit
+could not be read.
+
+#### Scenario: A round on Opus
+- **WHEN** a review round ran on Opus because 99% of the Fable limit was used
+- **THEN** the report names the round, the model and that share
+
+#### Scenario: An unknown limit
+- **WHEN** the limit could not be read in a run
+- **THEN** the report says so once, with the reason
