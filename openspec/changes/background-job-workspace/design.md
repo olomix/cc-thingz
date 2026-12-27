@@ -134,6 +134,11 @@ the same job gets its own workspace.
   user's sidebar.
 - `start` gets `--change NAME`, used only for the workspace. In a background
   job it does not look for the driver's own session.
+- The shared function that opens a session prints the window ID and the
+  session ID on one line and nothing else on stdout. In a background job
+  `start` assigns that output, checks the status, and then reads `win` and
+  `council_sid` in its own shell, before the split and before
+  `abandon_start` can need them. Outside one `start` does not change.
 - In a background job `send`, `wait`, `close`, `tell` and `panes` set `win`
   to the window of their session after the arguments are read, in the calling
   shell. Outside one `win` stays `AGTERM_WINDOW_ID`. One lookup for each
@@ -158,28 +163,37 @@ In a background job the script does not call the launcher:
 1. Without `revmux`: exit 127. With a reason from the shared function: print
    it and exit 3. `--no-tui` is refused, as the launcher does.
 2. Make a private folder with `mktemp -d` and write `run` into it. That
-   script writes its PID, exports the variables, changes to the caller's
-   directory, runs revmux with stdout and stderr in files, and writes the
-   status with a rename. Values are quoted with `printf %q`, and the file is
+   script first claims its PID file: it creates the file with noclobber on
+   and writes its PID. When the file exists it exits at once and writes
+   nothing, so a replay by agterm cannot run the review again. Then it
+   exports the variables, changes to the caller's directory, runs revmux as
+   an ordinary child, without `exec` and without job control, with stdout and
+   stderr in files, waits for it, and writes the status with a rename. Values are quoted with `printf %q`, and the file is
    run with `/bin/bash`.
 3. Open the session with the command `/bin/bash <folder>/run`, two plain
    words that every shell reads the same way. The folder's path is checked
    for characters that need quotes, and `/tmp` is used when it has any.
-   Then pin its restore with `session restore --none`: after a restart of
-   agterm no mode runs the review a second time.
 4. Print the link on stderr. Wait for the status file, or for the end of the
-   PID; 30 seconds without a PID count as a failed start.
+   PID; 30 seconds without a PID count as a failed start. An empty PID file
+   means "no PID yet".
 5. Print the report and exit with the status. Without a report, print what
    revmux wrote to stderr, and change 0 and 1 into 3.
 
-The script keeps the ID of the session it opened. On every end without a
-status it closes that session, if it still exists, and after a failed start it
-removes the empty workspace. A trap gives 3 to every failure before revmux's
+The script keeps the ID of the session it opened, and closes it only after a
+failed start: no PID was published, which it checks once more immediately
+before the close. Then it removes the empty workspace and the folder, the
+folder also when the close fails, so that a program that starts late finds no
+runner. Once a PID is published it never closes the session: a `--command`
+session closes by itself, and what is still open under its ID can be a pane or
+a companion of the user. The close is a step of the failed start and never of
+an EXIT or ERR trap. A trap gives 3 to every failure before revmux's
 status is known, as the launcher's own trap does: a plain `set -e` exit with 1
 would read as "the review found something".
 
 A failed start of any kind, from no answer to no PID, prints a line that
-begins with `watch-review: background job without a window:` and the reason. A
+begins with `watch-review: background job without a window:` and the reason.
+It is never printed once a PID was published, because the skill would start a
+second review beside the running one. A
 session that ended early prints another message, because the user may have
 closed it on purpose.
 
@@ -189,16 +203,20 @@ the ones that the launcher forwards, without `ANTHROPIC_API_KEY`. `--auto-exit`
 gets the launcher's default, `REVMUX_AUTO_EXIT` or 30s, when the caller gives
 none.
 
-When a signal stops `watch-review.sh`, the review goes on in its session, and
-the folder stays because revmux still writes into it. The skill already reads
-`findings.json` from the archive in that case. On every other exit the folder
-is removed.
+When INT, TERM or HUP stops `watch-review.sh`, it closes no session, removes
+no workspace and keeps the folder, also before a PID was published, and exits
+with 128 plus the signal's number. The review goes on, and the skill already
+reads `findings.json` from the archive in that case. The folder also stays on
+any other end while the runner's PID is alive. Otherwise it is removed.
 
 Alternatives:
 - The launcher with a fake `agtermctl` that turns `overlay open` into
   `session new`: less code, but it depends on the launcher's internals.
 - An overlay over an empty session: an overlay over nothing has no use.
 - One permanent review session: it is an empty terminal between two rounds.
+- `agtermctl session restore --none` against a second run after a restart: a
+  further call that races with a revmux that ends fast, and in the "Re-run
+  commands" mode it restores a shell that stays in the workspace.
 
 ### The skill
 
@@ -224,9 +242,10 @@ waits for the end as before.
   The link and the message tell the user.
 - [The daemon was started from an agterm with another socket] → The default
   socket is used. An app that listens elsewhere counts as "does not answer".
-- [agterm is restarted during a review] → The review ends, and agterm can
-  restore a plain shell in its session after the wrapper gave up. The
-  workspace then stays, and the user closes it.
+- [agterm is restarted during a review] → The review does not run a second
+  time: the runner's folder is gone, or its PID file refuses. agterm can
+  restore a plain shell in the session. The workspace then stays, and the
+  user closes it.
 - [The user drags a session into the workspace between the check and the
   removal] → agterm has no "delete only if empty". The two calls follow each
   other at once.

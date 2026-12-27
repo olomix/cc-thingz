@@ -101,7 +101,7 @@ In a background job every council command SHALL find the council session in any 
 - **THEN** the session is closed, the empty workspace is removed, and the command exits 1 with the reason
 
 ### Requirement: A review of a background job fills its own session
-In a background job a review round SHALL run revmux as the main program of a new agterm session, not in an overlay, and the session SHALL close when revmux ends.
+In a background job a review round SHALL run revmux as the main program of a new agterm session, not in an overlay, and the session SHALL close when revmux ends, unless the user added a pane or a companion session to it.
 
 #### Scenario: A round
 - **WHEN** a background job starts a review round and agterm answers
@@ -131,7 +131,7 @@ Such a round SHALL print revmux's report on stdout and exit with revmux's status
 - **THEN** the command exits 127 and opens no session
 
 ### Requirement: A review that does not start leaves nothing behind
-When the session of a review was opened and revmux does not start in it, or the session ends early, the command SHALL close exactly that session if it still exists. After a failed start it SHALL also remove the workspace when it is empty.
+When the session of a review was opened and revmux does not start in it, the command SHALL close exactly that session and remove the workspace when it is empty. After revmux has started the command SHALL NOT close the session. A signal that stops the command SHALL close nothing.
 
 #### Scenario: The display sleeps
 - **WHEN** agterm creates the session but does not start its program
@@ -140,6 +140,18 @@ When the session of a review was opened and revmux does not start in it, or the 
 #### Scenario: agterm refuses the session
 - **WHEN** agterm answers and the new session is refused
 - **THEN** the command exits 3 and no empty workspace remains
+
+#### Scenario: The user added a split
+- **WHEN** the user added a split to the review session and the review's pane is closed before revmux ends
+- **THEN** the command exits 3 with the message of an early end, and the session with the user's shell stays open
+
+#### Scenario: The command is stopped while the review runs
+- **WHEN** a signal stops the command while revmux runs
+- **THEN** the session stays open and the review runs to its end
+
+#### Scenario: agterm starts the session's command again
+- **WHEN** agterm runs the command of a review session a second time, for example after a restart
+- **THEN** revmux does not run again
 
 ### Requirement: A review session gets the caller's environment
 revmux in such a session SHALL run in the caller's directory, with the caller's `PATH` and the same configuration variables that revmux's launcher forwards. No environment value SHALL appear in a command line.
