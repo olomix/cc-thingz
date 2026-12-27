@@ -42,6 +42,8 @@ place.
   script too.
 - `fake-council-tool.sh` in `tests/fixtures/`: extend it. It lacks an answer
   to the usage command.
+- `make_sandbox` in `tests/opsx-flow_test.sh`: extend it. It must also unset
+  the two new variables and those that control the fixture.
 
 ## Goals / Non-Goals
 
@@ -71,7 +73,10 @@ and the tests could not cover it.
 The command is
 `claude -p "/usage" --safe-mode --no-session-persistence --output-format json`
 with stdin from `/dev/null`, without `ANTHROPIC_API_KEY`, under a 30 second
-alarm (`perl -e 'alarm shift; exec @ARGV'`, because macOS has no `timeout`).
+alarm (`perl -e 'alarm shift; exec @ARGV'`, because older macOS versions have
+no `timeout`). Its output goes to a temporary file and not through a pipe or
+a command substitution: a child of a stopped wrapper would hold those open
+past the deadline.
 The share is the number before `% used` on the line of `.result` that starts
 with `Current week (` and names Fable inside the parentheses. The environment
 is otherwise unchanged, so `CLAUDE_CONFIG_DIR` selects the profile.
@@ -112,13 +117,26 @@ the comparison with the base would need more cases.
 
 The driver resolves the source tree first, the base's tree included, compares
 it with the base, and only then asks the script for the folder of this round.
-All commands of one round use that one folder.
+All commands of one round use that one folder, and a folder that the round
+before did not use gets the configuration check and the preflight again.
+
+A project's own profile wins over the copy, because revmux reads `.revmux/`
+after `--config-dir`. The driver therefore reads the reviewer's model from
+`revmux config --config-dir <folder>`: that is the model in the record, and
+when it is still Fable, a rerun on Opus is not possible and the user is asked.
 
 ### When the choice is made
 
 Once before each round of a shipped profile and once in each
 `council.sh start`. A choice for the whole run would be wrong after hours of
 work. `council.sh send` keeps the session and its model.
+
+### The record is in the brief
+
+The brief gets an item "Models": the model of each round and council with the
+reason, an unknown limit, and whether Opus is forced for the rest of the run.
+An exported variable does not live from one command of the driver to the
+next, so the driver sets it on each command from this record.
 
 ### When the limit runs out in the middle
 

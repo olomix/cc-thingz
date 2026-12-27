@@ -129,6 +129,17 @@ repository and outside the user's revmux configuration.
 #### Scenario: The project replaces the profile
 - **WHEN** the project's `.revmux/` holds its own profile with a shipped name
 - **THEN** the round runs that profile with the models it names
+- **AND** the report names the model that revmux resolved, not the one that was chosen
+
+### Requirement: The model record survives a resume
+The driver SHALL write into the brief, when it happens, the model of each
+review round and each council with the reason, an unknown limit with its
+reason, and whether Opus is forced for the rest of the run. A resumed run
+SHALL go on with that record.
+
+#### Scenario: A resume after the limit ran out
+- **WHEN** a run that forced Opus after a used-up Fable limit is resumed
+- **THEN** its next review round and its next council start on Opus, also when the usage report cannot be read
 
 ### Requirement: The report names each change of model
 The final report SHALL name every review round and every council that ran on
