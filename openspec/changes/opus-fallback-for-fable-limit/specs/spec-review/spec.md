@@ -52,7 +52,7 @@ report.
 
 #### Scenario: The second profile of a run
 - **WHEN** a run that reviewed the plan with `opsx-spec` reaches the abstractions round of the final review
-- **THEN** the driver checks that the shipped tree lists `opsx-impl-abstractions` and runs the preflight for it before that round
+- **THEN** the driver checks that the folder the round uses lists `opsx-impl-abstractions` and runs the preflight for it with that folder before that round
 
 ### Requirement: A reviewer whose model is gone is the user's question
 Before it runs a degraded round of a shipped profile again, in the spec

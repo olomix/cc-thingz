@@ -40,11 +40,12 @@ threshold SHALL be 90 percent unless the user sets another one.
 
 ### Requirement: An unknown limit keeps Fable
 When the used share of the Fable limit cannot be read, opsx-flow SHALL choose
-Fable at effort `high` and SHALL print why the limit is unknown. The check
-SHALL end within 30 seconds and SHALL NOT stop a round or a council.
+Fable at effort `high` and SHALL print why the limit is unknown. Each call to
+Claude Code in the check SHALL end within 30 seconds, and the check SHALL NOT
+stop a round or a council.
 
-#### Scenario: The report has no Fable line
-- **WHEN** Claude Code answers and the answer has no line for the Fable limit
+#### Scenario: The report has no Fable limit
+- **WHEN** Claude Code answers and neither the known text nor Haiku gives a share for Fable
 - **THEN** the choice is Fable at effort `high`, and a message says that the limit is unknown
 
 #### Scenario: The command fails
@@ -55,13 +56,36 @@ SHALL end within 30 seconds and SHALL NOT stop a round or a council.
 - **WHEN** the usage command gives no answer within 30 seconds
 - **THEN** the command is stopped, and the choice is Fable at effort `high`
 
-### Requirement: The check costs nothing and leaves nothing behind
-The check SHALL send no prompt to a model, SHALL save no session, and SHALL
-read the limit of the Claude Code profile that the member will run with.
+### Requirement: Haiku reads a report whose text is not known
+opsx-flow SHALL read the shares from the known text of the usage report. Only
+when a share it needs is not there in a known form SHALL it ask Haiku for the
+shares, with the report as the input and "not stated" as a valid answer. An
+answer that is no number from 0 to 100 SHALL count as not stated.
+
+#### Scenario: The text is known
+- **WHEN** the report has the known line for Fable and the check needs only that share
+- **THEN** no model is asked
+
+#### Scenario: The wording changed
+- **WHEN** the report states the Fable share in other words and Haiku answers 99
+- **THEN** the share is 99, and the message says that Haiku read it
+
+#### Scenario: Haiku finds no share
+- **WHEN** the known line is missing and Haiku answers that the share is not stated, or fails
+- **THEN** the share is unknown
+
+#### Scenario: There is no report
+- **WHEN** the usage command fails or prints nothing
+- **THEN** Haiku is not asked, and the share is unknown
+
+### Requirement: The check leaves nothing behind
+The check SHALL send no prompt to a model except the reading by Haiku, SHALL
+save no session, and SHALL read the limit of the Claude Code profile that the
+member will run with.
 
 #### Scenario: A run of the check
 - **WHEN** the check runs
-- **THEN** it only asks Claude Code for its usage report, and no session of it can be resumed
+- **THEN** no session of it can be resumed
 
 #### Scenario: Another profile
 - **WHEN** the driver runs with its own Claude Code configuration directory
@@ -96,7 +120,7 @@ Fable SHALL hold until its limit runs out during the run.
 ### Requirement: The council chair runs on the chosen model
 Each start of a council SHALL make the choice again and SHALL start the chair
 with that model and effort. The result of the start SHALL name the model. A
-later batch of a running council SHALL keep the model of its session.
+later batch that goes to a running session SHALL keep its model.
 
 #### Scenario: A council starts with a used limit
 - **WHEN** a council starts and the choice is Opus
@@ -108,19 +132,24 @@ later batch of a running council SHALL keep the model of its session.
 - **THEN** the chair starts with the model Fable at effort `high`
 
 #### Scenario: The limit runs out during a council
-- **WHEN** the chair stopped because a usage limit was reached, and the usage report shows that it was the Fable limit
+- **WHEN** the chair ran on Fable and stopped because a usage limit was reached, the refusal names no shared limit, and the usage report shows that it was the Fable limit
 - **THEN** the driver starts the second attempt with Opus forced and asks nothing
 
 #### Scenario: Another limit stops a council
-- **WHEN** the chair stopped because a usage limit was reached, and the usage report does not show that it was the Fable limit
+- **WHEN** the chair stopped because a usage limit was reached, and it ran on Opus, or the refusal names a shared limit, or the usage report does not show that it was the Fable limit
 - **THEN** the driver asks the user before the second attempt and names the limit and the shares it read
+
+#### Scenario: Opus is forced while a council on Fable is open
+- **WHEN** a review round forced Opus for the rest of the run and the open council's chair runs on Fable
+- **THEN** the driver closes that session before the next batch and starts a new council on Opus with the same folders
 
 ### Requirement: The usage report tells which limit ran out
 After a Claude member was refused because of a usage limit, opsx-flow SHALL
 read the usage report again and SHALL name the limit: shared, when a limit
-other than Fable's is used up; Fable, when its share is at or above the
-threshold and the limit for all models has room; unknown in every other case.
-A forced model SHALL NOT change the answer.
+other than Fable's shows 100% or more; else Fable, when its share is at or
+above the threshold, the share for all models is there, and every other limit
+in the report has a readable share; else unknown. A forced model SHALL NOT
+change the answer.
 
 #### Scenario: Only Fable is used up
 - **WHEN** the report shows 99% for Fable and 66% for all models
@@ -135,7 +164,7 @@ A forced model SHALL NOT change the answer.
 - **THEN** the answer is unknown
 
 #### Scenario: The report cannot be read
-- **WHEN** the report is missing, or has no line for Fable or for all models, or a share is no number
+- **WHEN** the report is missing, or gives no share for Fable or for all models, or the share of any limit in it is no number, and Haiku does not give the missing share
 - **THEN** the answer is unknown
 
 #### Scenario: No session line

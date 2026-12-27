@@ -16,6 +16,8 @@ seconds and uses no tokens.
 - When 90% or more of it is used, `claude/opus:xhigh` takes the place of
   `claude/fable:high`, for the Claude reviewer and for the chair. The
   threshold can be changed.
+- The script reads the text of the report. When it does not know the text, for
+  example after an update of Claude Code, Haiku reads the shares from it.
 - When the limit cannot be read, Fable stays, and the run says so.
 - The user can force either model, which skips the check.
 - When the Fable limit runs out during a review round or a council, the work

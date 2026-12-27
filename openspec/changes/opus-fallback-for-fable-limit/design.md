@@ -82,13 +82,25 @@ alarm (`perl -e 'alarm shift; exec @ARGV'`, because older macOS versions have
 no `timeout`). Its output goes to a temporary file and not through a pipe or
 a command substitution: a child of a stopped wrapper would hold those open
 past the deadline.
-The share is the number before `% used` on the line of `.result` that starts
+The report goes through one reader. The share is the number before `% used` on the line of `.result` that starts
 with `Current week (` and names Fable inside the parentheses. The environment
 is otherwise unchanged, so `CLAUDE_CONFIG_DIR` selects the profile.
 revmux removes the API key from its agents too, so the check and the reviewer
 look at the same account.
 
+When a share that the caller needs is not there in this form, the reader gives
+the report to Haiku on stdin: `claude -p <question> --model haiku --safe-mode
+--no-session-persistence --output-format json --json-schema <schema>`, under
+an alarm of its own. The schema asks for `fable_percent`, `all_models_percent`
+and `session_percent`, each a number or null (the user's decision, Q4). The
+text comes first because it is free, gives the same result each time, and
+works when the limit of all models is used up, where Haiku is refused too.
+Measured: 99 in 3 of 3 runs, null in 3 of 3 runs without a Fable line, 99 with
+changed wording, in 1.4 to 5.5 s with about 20,000 input tokens. An account
+with no Fable limit pays this for each check.
+
 Alternatives:
+- Haiku for every reading: slower, and it fails when a shared limit is used up.
 - `rate_limits` in the status line input: it exists only in an interactive
   session, and the fields this setup reads, `five_hour` and `seven_day`, are
   not the Fable limit.
@@ -162,14 +174,26 @@ this order:
 5. Otherwise write "Opus is forced for the rest of the run" into the brief,
    and repeat the round or the council with `OPSX_FLOW_CLAUDE_MODEL=opus`.
 
-It makes no difference whether the check or the user chose Fable. A question
-offers Opus, a stop of the run, and for a council also the user's own answers.
-A limit reached on Opus is always a question.
+It makes no difference whether the check or the user chose Fable. A limit
+reached on Opus is always a question. The options of a question:
 
-`used-limit` reads every line of the report that starts with `Current `:
-`shared` when a line other than Fable's is at 100%; `fable` when Fable is at
-or above the threshold and the line for all models is present with room;
-`unknown` for the rest.
+| Case | Options besides "stop the run" |
+|---|---|
+| Shared or unknown limit, on Fable | Opus; the same again after the reset |
+| Limit reached on Opus | the same again after the reset |
+| The project's profile keeps Fable | the user changes the named file, then again |
+| Another model error | as today |
+| Any of these for a council | also: the user answers the batch's questions |
+
+An open council whose chair runs on Fable is closed when Opus becomes forced,
+and the next batch starts a new one: `send` would only mail the same chair.
+
+`used-limit` reads every line of the report that starts with `Current `, in
+this order: `shared` when a line other than Fable's shows 100% or more;
+`fable` when Fable is at or above the threshold, the line for all models is
+present, and every other such line has a readable share; `unknown` for the
+rest. Haiku is asked when a needed share is missing or not readable; a
+session line may be absent.
 
 The raw log as the only signal was rejected. The type
 `seven_day_overage_included` appears only in the logs of Fable reviewers, but
@@ -178,7 +202,8 @@ council has no such log.
 
 ## Risks / Trade-offs
 
-- [The text of `/usage` is not a stable interface] → An unknown limit keeps
+- [The text of `/usage` is not a stable interface] → Haiku reads a text that
+  the script does not know. If that fails too, an unknown limit keeps
   Fable, as today, and the report says so. If Fable is then refused, the run
   asks, also as today.
 - [The report can lag behind a refusal] → A question that was not needed, or
