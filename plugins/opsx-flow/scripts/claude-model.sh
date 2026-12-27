@@ -103,8 +103,8 @@ read_limits() {
     return 0
   fi
   read_text
-  if ! is_share "$fable" ||
-    [[ $1 == all && ($session == '?' || ! $all_models =~ ^[0-9]+$) ]]; then
+  if ! is_share "$fable" || { [[ $1 == all ]] &&
+    { [[ $session == '?' ]] || ! is_share "$all_models"; }; }; then
     read_with_haiku
   fi
 }
