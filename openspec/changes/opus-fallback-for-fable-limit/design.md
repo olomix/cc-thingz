@@ -19,6 +19,8 @@ Checked on 2026-12-27 with Claude Code 2.1.358 and the installed revmux:
   `Current week (Fable): 99% used · resets Dec 28 at 3pm (…)`. It took 3.5 s,
   and 1.3 s with `--safe-mode`, which loads no hooks, plugins or MCP servers.
 - With `ANTHROPIC_API_KEY` set, the answer has no limit lines.
+- With the user's `verbose` setting on, the answer is a list of messages, also
+  under `--safe-mode`. The report is in its `result` element.
 - A copy of the tree with `claude/opus:xhigh` in place of
   `claude/fable:high` resolves in `revmux config --config-dir <copy>`.
 

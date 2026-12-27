@@ -886,7 +886,7 @@ user says stop. Handle trouble and continue:
 |---|---|
 | A revmux run exits 2 | Read its stderr log. If it names a failed write of the report, the review is complete: read `findings.json` from the round's archive. If it says that every source degraded, treat the round as a degraded one: the rows below apply, with the round's events and raw logs as the evidence. Otherwise run the round again |
 | A revmux run is degraded | Run the round again; a degraded run is not a clean round, and it counts as no round of step 5 and as no round of the final review's loop. For a round of a shipped profile, see the next two rows first |
-| A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer. A usage limit is the exception: do "A used-up limit" |
+| A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer. A usage limit of the Claude reviewer is the exception: do "A used-up limit" |
 | A round of a shipped profile is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
 | A check of "The prompt tree" fails | Start no round. Ask the user and name the cause |
 | The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise do the steps in Watch mode |
@@ -900,20 +900,24 @@ user says stop. Handle trouble and continue:
 
 A Claude member was refused because of a usage limit: the degrade reason,
 the reviewer's raw log or retry log, or the chair's pane says so. A
-`rate_limit_event` with the status `allowed_warning` is no refusal. Test in
-this order, and ask the user at the first that holds:
+`rate_limit_event` with the status `allowed_warning` is no refusal.
+
+First run `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-model.sh" used-limit` once.
+It reads the usage report again and prints `fable`, `shared` or `unknown`,
+with the shares on stderr: keep both for the tests and for a question. When
+it fails, say in the question that the shares could not be read. Then test
+in this order, and ask the user at the first that holds:
 
 1. The round has another model error too: name both.
 2. The member ran on Opus.
 3. The refusal names a shared limit: a rejected `rate_limit_event` whose
    `rateLimitType` is `five_hour` or `seven_day`, or a message about the
    session limit or the weekly limit of all models.
-4. `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-model.sh" used-limit` prints
-   anything except `fable`, or fails. It reads the usage report again and
-   prints `fable`, `shared` or `unknown`, with the shares on stderr.
+4. `used-limit` printed anything except `fable`, or failed.
 5. For a round: with `OPSX_FLOW_CLAUDE_MODEL=opus` in front of
-   `claude-model.sh tree`, `revmux config` still resolves the Claude
-   reviewer to Fable. The project's own profile names it: name that file.
+   `claude-model.sh tree`, `revmux config` does not resolve the Claude
+   reviewer to Opus. The project's own profile names another model: name
+   that file.
 
 When none holds, the Fable limit ran out. **Do not ask**, also when the
 user forced Fable: write "Opus is forced for the rest of the run" into the

@@ -5,6 +5,7 @@
 # The usage report of claude: FAKE_FABLE, FAKE_ALL, FAKE_SESSION and
 # FAKE_SONNET are the used shares, "" leaves the line out; without FAKE_FABLE
 # there is no report.
+# FAKE_VERBOSE wraps each answer as the verbose setting does.
 # FAKE_USAGE is reworded, invalid, error or hang. FAKE_HAIKU is what Haiku
 # answers, a JSON object; without it Haiku fails. FAKE_CLAUDE_CALLS is the
 # file that records these calls.
@@ -13,6 +14,15 @@ set -euo pipefail
 record() {
   [[ -z ${FAKE_CLAUDE_CALLS:-} ]] ||
     echo "$1 key=${ANTHROPIC_API_KEY:-none} config=${CLAUDE_CONFIG_DIR:-none} $2" >>"$FAKE_CLAUDE_CALLS"
+}
+
+# shape : the answer on stdin as Claude Code prints it.
+shape() {
+  if [[ -n ${FAKE_VERBOSE:-} ]]; then
+    jq '[{type: "system"}, {type: "assistant"}, . + {type: "result"}]'
+  else
+    cat
+  fi
 }
 
 usage_report() {
@@ -43,13 +53,13 @@ case "$*" in
       error) exit 1 ;;
       # Not exec: the child outlives this script and keeps its stdout.
       hang) sleep 4 ;;
-      *) [[ -z ${FAKE_FABLE+set} ]] || usage_report | jq -Rs '{is_error: false, result: .}' ;;
+      *) [[ -z ${FAKE_FABLE+set} ]] || usage_report | jq -Rs '{is_error: false, result: .}' | shape ;;
     esac
     ;;
-  *"--model haiku"*)
+  *"--model haiku"*"--json-schema"*)
     record haiku "$*"
-    cat >/dev/null
+    grep 'Claude Code usage' >/dev/null || exit 1
     [[ -n ${FAKE_HAIKU:-} ]] || exit 1
-    jq -n --argjson o "$FAKE_HAIKU" '{is_error: false, structured_output: $o}'
+    jq -n --argjson o "$FAKE_HAIKU" '{is_error: false, structured_output: $o}' | shape
     ;;
 esac

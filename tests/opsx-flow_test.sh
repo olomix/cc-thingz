@@ -117,7 +117,7 @@ make_sandbox() {
   unset CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
     FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL \
     OPSX_FLOW_CLAUDE_MODEL OPSX_FLOW_FABLE_MAX OPSX_FLOW_CALL_TIMEOUT \
-    FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_SONNET FAKE_USAGE FAKE_HAIKU
+    FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_SONNET FAKE_VERBOSE FAKE_USAGE FAKE_HAIKU
   export FAKE_CLAUDE_CALLS="$SANDBOX/claude-calls"
 }
 
@@ -500,7 +500,7 @@ test_spec_review_rules() {
     contains 'except `preflight.sh`, which rejects it' "$tree"
   assert "the preflight takes the profile as an argument" \
     contains 'preflight.sh <profile> --config-dir <folder>' "$tree"
-  assert "no script gets a profile option" lacks '`--profile=<profile>` and `--config-dir <tree>` on every' "$tree"
+  assert "no script gets a profile option" lacks '`--profile=<profile>` and `--config-dir <folder>` on every' "$tree"
   assert "the inventory takes no profile" contains '`task-state.sh` and the other commands take no profile' "$tree"
   assert "the base's worktree lives until the last round of a shipped profile" \
     contains 'keep that worktree until the last round of a shipped profile in the run, and remove it on every exit of the run' "$tree"
@@ -1067,6 +1067,7 @@ test_model_choose() {
   assert_eq "a known text asks no model" "usage" "$(cut -d' ' -f1 "$FAKE_CLAUDE_CALLS")"
   assert_eq "the threshold itself selects Opus" "opus xhigh" "$(model choose FAKE_FABLE=90)"
   assert_eq "89% keeps Fable" "fable high" "$(model choose FAKE_FABLE=89)"
+  assert_eq "the verbose setting changes nothing" "opus xhigh" "$(model choose FAKE_FABLE=99 FAKE_VERBOSE=1)"
   assert_eq "a high shared limit alone keeps Fable" "fable high" "$(model choose FAKE_FABLE=40 FAKE_ALL=95)"
   assert_eq "the user's threshold counts" "opus xhigh" \
     "$(model choose FAKE_FABLE=60 OPSX_FLOW_FABLE_MAX=50)"
@@ -1112,6 +1113,8 @@ test_model_haiku() {
   assert_eq "Haiku reads a changed wording" "opus xhigh" \
     "$(model choose FAKE_FABLE=99 FAKE_USAGE=reworded FAKE_HAIKU="$(haiku_json 99 66 null)")"
   assert "the message says that Haiku read it" contains 'read by Haiku' "$(cat "$SANDBOX/err")"
+  assert_eq "Haiku's answer is read with the verbose setting" "opus xhigh" \
+    "$(model choose FAKE_FABLE=99 FAKE_USAGE=reworded FAKE_VERBOSE=1 FAKE_HAIKU="$(haiku_json 99 66 null)")"
   assert_eq "a fraction is rounded down" "fable high" \
     "$(model choose FAKE_FABLE= FAKE_HAIKU="$(haiku_json 89.9 66 null)")"
   local answer
@@ -1121,6 +1124,7 @@ test_model_haiku() {
     assert "Haiku answers $answer: the limit is unknown" contains 'its limit is unknown' "$(cat "$SANDBOX/err")"
   done
   assert_eq "a failed Haiku keeps Fable" "fable high" "$(model choose FAKE_FABLE=)"
+  assert "the message blames Haiku and not the report" contains 'Haiku, which had to read the report, failed' "$(cat "$SANDBOX/err")"
   assert_eq "Haiku was asked" "usage haiku" "$(cut -d' ' -f1 "$FAKE_CLAUDE_CALLS" | tr '\n' ' ' | sed 's/ $//')"
 
   model choose FAKE_FABLE= ANTHROPIC_API_KEY=secret CLAUDE_CONFIG_DIR=/cfg >/dev/null
@@ -1197,9 +1201,17 @@ test_model_tree() {
 > model: claude/opus:xhigh" \
     "$(diff -r "$src" "$copy" | grep '^[<>]' | sed -E 's/^([<>]) +/\1 /; s/(name: [a-z]+,).*/\1/' | sort -u)"
 
+  chmod -R a-w "$src"
+  second="$("$MODEL" tree "$src" 2>/dev/null || true)"
+  chmod -R u+w "$src"
+  assert "a read-only plugin gives a copy on Opus" \
+    grep -q '^model: claude/opus:xhigh' "$second/prompts/profiles/opsx-spec.md"
+
   printf -- '---\nmodel: claude/Fable\n---\nbody\n' >"$src/prompts/profiles/odd.md"
   second="$(find "$state" -name 'revmux-tree.??????' -type d | wc -l)"
   assert_eq "a profile that still names Fable fails" "1" "$(status_of "$MODEL" tree "$src")"
+  assert "that failure names the profile" \
+    contains 'odd.md still names Fable' "$("$MODEL" tree "$src" 2>&1 || true)"
   assert_eq "that failure leaves no copy" "$second" "$(find "$state" -name 'revmux-tree.??????' -type d | wc -l)"
   rm -rf "$SANDBOX"
 }
@@ -1234,10 +1246,12 @@ test_model_rules() {
   assert "a stopped chair is tested for a used-up limit" contains 'do "A used-up limit" first' "$council"
 
   assert "a usage limit is no ordinary model error" \
-    contains 'A usage limit is the exception: do "A used-up limit"' "$going"
+    contains 'A usage limit of the Claude reviewer is the exception: do "A used-up limit"' "$going"
   assert "a warning is no refusal" contains '`allowed_warning` is no refusal' "$going"
   assert "the cases that ask stand in order" bash -c '
-    [[ $1 == *"1. The round has another model error too"*"2. The member ran on Opus"*"3. The refusal names a shared limit"*"4. "*"used-limit"*"anything except \`fable\`"*"5. For a round:"*"still resolves the Claude reviewer to Fable"* ]]' _ "$going"
+    [[ $1 == *"1. The round has another model error too"*"2. The member ran on Opus"*"3. The refusal names a shared limit"*"4. \`used-limit\` printed anything except \`fable\`, or failed"*"5. For a round:"*"does not resolve the Claude reviewer to Opus"* ]]' _ "$going"
+  assert "the shares are read before the first test" bash -c '
+    [[ $1 == *"First run"*"used-limit"*"once"*"keep both for the tests and for a question"*"1. The round has"* ]]' _ "$going"
   assert "a used-up Fable limit asks nothing, also for a forced Fable" \
     contains '**Do not ask**, also when the user forced Fable' "$going"
   assert "Opus holds for the rest of the run" \

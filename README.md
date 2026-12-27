@@ -428,9 +428,12 @@ place. For revmux the script makes a copy of the prompt folder in
 `${XDG_CACHE_HOME:-~/.cache}/opsx-flow/`; copies older than a week are
 removed.
 
-- The script knows the present text of the report. When a Claude Code
-  update changes it, Haiku reads the numbers from the report instead. When
-  that fails too, Fable stays and the report of the run says so.
+- The script knows the present text of the report. When it finds no share
+  for Fable there, Haiku reads the numbers from the report instead: after a
+  Claude Code update that changes the text, or at each check on an account
+  without a Fable limit. That costs about 20,000 input tokens of Haiku; a
+  forced model (below) avoids it. When Haiku fails too, Fable stays and the
+  report of the run says so.
 - `OPSX_FLOW_FABLE_MAX` is the threshold in percent, 90 by default. With
   100, Fable runs until the report shows that its limit is used up.
 - `OPSX_FLOW_CLAUDE_MODEL=fable` or `=opus` forces the model and skips the
@@ -441,7 +444,7 @@ removed.
 - The run asks you when Opus may not help or cannot be used: a limit that
   all Claude models share is used up, the usage report does not show which
   limit it was, the limit was reached on Opus, or your project's own copy of
-  the profile names Fable.
+  the profile names another model.
 
 The review loop of the final review uses your own revmux configuration, so
 this choice does not apply to it.

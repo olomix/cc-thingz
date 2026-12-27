@@ -29,6 +29,10 @@ die() {
   exit 1
 }
 
+# With the user's "verbose" setting Claude Code prints a list of messages
+# in place of the result alone.
+result='(if type == "array" then map(select(.type == "result")) | last else . end)'
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -48,7 +52,7 @@ ask_claude() {
 # The shares of the limits, in percent: empty when the report has none, "?"
 # when it has one that cannot be read. others holds one word for each
 # limit besides these three.
-fable='' all_models='' session='' others='' reader='' problem=''
+fable='' all_models='' session='' others='' reader='' problem='' haiku_problem=''
 
 read_text() {
   local line share
@@ -74,10 +78,16 @@ read_with_haiku() {
   local schema question answer h_fable h_all h_session
   question='The input is a usage report of Claude Code. Extract the used percent of the weekly Fable limit, of the weekly limit for all models, and of the current session. Give null for each one that the report does not state.'
   schema='{"type":"object","properties":{"fable_percent":{"type":["number","null"]},"all_models_percent":{"type":["number","null"]},"session_percent":{"type":["number","null"]}},"required":["fable_percent","all_models_percent","session_percent"]}'
-  ask_claude "$work/haiku" -p "$question" --model haiku --json-schema "$schema" <"$work/report" || return 0
-  answer=$(jq -r '.structured_output | [.fable_percent, .all_models_percent, .session_percent]
+  ask_claude "$work/haiku" -p "$question" --model haiku --json-schema "$schema" <"$work/report" || {
+    haiku_problem='Haiku, which had to read the report, failed or gave no answer in time'
+    return 0
+  }
+  answer=$(jq -er "$result"' | .structured_output | objects | [.fable_percent, .all_models_percent, .session_percent]
     | map(if type == "number" and . >= 0 and . <= 100 then floor else "?" end) | join(" ")' \
-    "$work/haiku" 2>/dev/null) || return 0
+    "$work/haiku" 2>/dev/null) || {
+    haiku_problem='Haiku, which had to read the report, gave no usable answer'
+    return 0
+  }
   read -r h_fable h_all h_session <<<"$answer"
   if ! is_share "$fable" && is_share "$h_fable"; then
     fable=$h_fable reader=' (read by Haiku)'
@@ -97,7 +107,7 @@ read_limits() {
     problem='the usage command failed or gave no answer in time'
     return 0
   fi
-  if ! jq -er 'select(.is_error != true) | .result | strings | select(length > 0)' \
+  if ! jq -er "$result"' | select(.is_error != true) | .result | strings | select(length > 0)' \
     "$work/usage" >"$work/report" 2>/dev/null; then
     problem='the usage command printed no report'
     return 0
@@ -137,7 +147,7 @@ choose() {
   max=$(threshold)
   read_limits fable
   if ! is_share "$fable"; then
-    say "Fable: its limit is unknown, ${problem:-the usage report states no share for Fable}"
+    say "Fable: its limit is unknown, ${problem:-${haiku_problem:-the usage report states no share for Fable}}"
     echo 'fable high'
   elif ((fable >= max)); then
     say "Opus: $fable% of the Fable limit is used$reader, the threshold is $max%"
@@ -164,11 +174,12 @@ used_limit() {
       answer=unknown
     fi
   fi
-  say "$answer: ${problem:-used are Fable ${fable:-not stated}, all models ${all_models:-not stated}, session ${session:-not stated}, others${others:- none} (percent)$reader, the threshold is $max%}"
+  say "$answer: ${problem:-used are Fable ${fable:-not stated}, all models ${all_models:-not stated}, session ${session:-not stated}, others${others:- none} (percent)$reader${haiku_problem:+; $haiku_problem}, the threshold is $max%}"
   echo "$answer"
 }
 
 # Replace the Fable reviewers in the front matter of profile $1 by Opus.
+# Status 3: the front matter still names Fable.
 profile_to_opus() {
   awk '
     NR == 1 && $0 == "---" { front = 1; print; next }
@@ -179,12 +190,12 @@ profile_to_opus() {
       if (tolower($0) ~ /fable/) left = 1
     }
     { print }
-    END { exit left }' "$1" >"$work/profile" || return 1
+    END { exit left ? 3 : 0 }' "$1" >"$work/profile" || return
   cat "$work/profile" >"$1"
 }
 
 tree() {
-  local dir=${1:-} choice state copy profile
+  local dir=${1:-} choice state copy profile rc
   [[ -d $dir/prompts/profiles ]] || die "tree: no prompt tree at '$dir'"
   choice=$(choose)
   if [[ $choice == fable* ]]; then
@@ -203,11 +214,15 @@ tree() {
     rm -rf "$copy"
     die "tree: cannot copy $dir"
   }
+  # An installed plugin can be read-only, and cp keeps that.
+  chmod -R u+w "$copy"
   for profile in "$copy"/prompts/profiles/*.md; do
-    profile_to_opus "$profile" || {
-      rm -rf "$copy"
-      die "tree: ${profile##*/} still names Fable after the replacement"
-    }
+    rc=0
+    profile_to_opus "$profile" || rc=$?
+    ((rc == 0)) && continue
+    rm -rf "$copy"
+    ((rc != 3)) || die "tree: ${profile##*/} still names Fable after the replacement"
+    die "tree: cannot rewrite ${profile##*/}"
   done
   echo "$copy"
 }
