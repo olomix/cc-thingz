@@ -13,9 +13,10 @@ removed the worktree on exit. Claude itself prints
 
 - An entry for a session that is in a worktree under `.claude/worktrees/`
   changes to the main checkout and resumes with
-  `claude --worktree <name> --resume <id>`. Comments give the branch, and
-  warn that the command resets the worktree's branch when the worktree is
-  gone.
+  `claude --worktree <name> --resume <id>`. A comment gives the branch. The
+  entry stops when the worktree is gone and its branch still exists, because
+  `--worktree` would reset that branch.
+- The same holds for a session that already ended in its worktree.
 - An entry for a session that is in a git worktree at any other place
   changes to that worktree and resumes with plain `claude --resume <id>`.
 - An entry for a session that left its worktree changes to the directory the

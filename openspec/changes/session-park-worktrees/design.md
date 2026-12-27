@@ -7,8 +7,8 @@ See proposal.md for the motivation. The transcript holds records
 `originalCwd`, `worktreePath`, `worktreeName` and `worktreeBranch`, or
 `worktreeSession: null` when no worktree is bound. The state is written again
 many times, so runs of equal records, also of null, are normal. A null record
-does not prove that the session left: an exit writes one too, and a plain
-resume from inside the worktree then works there with no new record. These
+does not prove that the session left: an exit writes one too, with no working
+directory after it, and a plain resume from inside the worktree then works there with no new record. These
 records are not a documented interface.
 
 Behaviour measured with Claude Code 2.1.358 in scratch repositories:
@@ -21,9 +21,10 @@ Behaviour measured with Claude Code 2.1.358 in scratch repositories:
 | `--resume ID` from the checkout, after a resume from inside the worktree | refused, exit 1 |
 | `--resume ID` from inside a worktree under `.claude/worktrees/` | works |
 | `--worktree N --resume ID` from the checkout, record names the worktree as `originalCwd` | works |
-| `--resume ID` from inside an external worktree, with a live record | works |
+| `--worktree N --resume ID` after `git worktree remove` and `git worktree add .claude/worktrees/N <branch>`, for `worktree-N` and for another branch | works, commits kept |
+| `--resume ID` from inside an external worktree, with a live or a null record | works |
 
-The live record of the external case was written by hand into a scratch
+The records of the external case were written by hand into a scratch
 transcript: entry into an external worktree needs an interactive
 confirmation.
 
@@ -35,10 +36,7 @@ confirmation.
 **Goals:** an entry whose commands work as pasted, also after Claude removed
 a clean worktree on exit.
 
-**Non-Goals:**
-- An update of an entry that is already in the note.
-- A finished session parked through `--session-id`. Exit writes a null
-  record, so such a session is treated as one that left its worktree.
+**Non-Goals:** an update of an entry that is already in the note.
 
 ## Architecture decision
 
@@ -66,11 +64,35 @@ that layout.
    measured case.
 3. **Take the checkout from the worktree path**, by removing
    `/.claude/worktrees/<directory>`. `originalCwd` can be the worktree itself.
-4. **Warn about the branch reset in a comment.** A shell guard would stop the
-   data loss, but would also stop the common, harmless case, where Claude
-   removed a clean worktree with its branch. The fixed text
-   holds no shell syntax, and values go through `shell_quote`: interactive zsh
-   runs `#` lines by default.
+4. **Stop before a branch reset.** The entry for a worktree `foo` whose
+   branch is `other` is:
+
+   ```bash
+   # CLAUDE_CONFIG_DIR=/path/to/.claude
+   # worktree branch: other
+   # stops when the worktree is gone and this branch exists, because --worktree resets it: worktree-foo
+   # to go on, restore the worktree on the branch you want, for example: git worktree add .claude/worktrees/foo other
+   cd /work/project &&
+   { [ -e .claude/worktrees/foo/.git ] || ! env git show-ref --verify --quiet refs/heads/worktree-foo; } &&
+   claude --worktree foo --resume ID
+   ```
+
+   - The guard is always written and runs at paste time. It stops only when
+     the worktree is gone and the branch exists. When Claude removes a clean
+     worktree it removes the branch too, so that case passes.
+   - It tests `.git`, not the directory: `git worktree add` with a forced
+     branch moves the branch before it checks the path, so a leftover plain
+     directory gives no protection.
+   - `env git` passes over functions, aliases and stale shell hashes. With a
+     stale hash plain `git` exits 127, and `!` would turn that into a pass.
+   - A git error lets `claude` run: without a usable repository there is no
+     branch to reset.
+   - Every derived word is quoted as a whole with `shell_quote`. The fixed
+     comment text holds no shell syntax: interactive zsh runs `#` lines by
+     default. The comments stand above `cd`, because a `#` line inside the
+     `&&` chain breaks it there.
+   - Rejected: a comment alone, because it cannot interrupt a paste; a printed
+     message, because it needs an `if` or also prints when `claude` fails.
 5. **Read the branch with `git`, else from the record.** The record keeps the
    branch at entry and goes stale after `git switch`.
    `git` is asked only when its top level is the worktree path itself: in a
@@ -79,10 +101,18 @@ that layout.
    a large transcript stays fast and a torn last line does no harm. Control characters are
    rejected inside `jq`, because command substitution drops trailing
    newlines.
+7. **Decide "left" by the first null record.** After the last worktree record,
+   take the first null and then the last `cwd` recorded after it. None, or one
+   inside the worktree, means the session is or ended in it. The last null is
+   the wrong point: nulls repeat, also at the end of a session that left.
 
 ## Risks / Trade-offs
 
 - [Claude Code changes the record format] → A transcript without usable
   records gives today's entry.
-- [The user removes a worktree, keeps its branch, and runs the entry] → The
-  comment names the branch at risk. The commits stay in the reflog.
+- [The user removes a worktree and keeps its branch] → The entry stops. The
+  user restores the worktree or deletes the branch.
+- [The user chose "remove" at exit] → It looks the same as a clean worktree
+  that Claude removed: the entry makes a new worktree.
+- [The worktree directory and its `.git` file exist but the git metadata was
+  pruned] → The guard passes. Not examined.

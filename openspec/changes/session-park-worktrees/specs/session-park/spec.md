@@ -49,11 +49,47 @@ change of directory succeeds.
   `team+feature`
 - **THEN** the entry holds `claude --worktree team/feature --resume <id>`
 
+### Requirement: Guard against a branch reset
+An entry with `--worktree` SHALL start `claude` only when, at the time the
+entry is run, the worktree directory holds a `.git` entry or the branch
+`worktree-<directory name>` does not exist. The check SHALL use the directory
+name of the worktree, not the recorded worktree name.
+
+#### Scenario: Worktree gone, branch kept
+- **WHEN** the entry is run, the worktree `feature-a` is gone and the branch
+  `worktree-feature-a` exists
+- **THEN** `claude` is not started and the branch is unchanged
+
+#### Scenario: Worktree and branch gone
+- **WHEN** the entry is run and neither the worktree nor the branch exists
+- **THEN** `claude` is started
+
+#### Scenario: Plain directory in place of the worktree
+- **WHEN** the entry is run, the worktree path is a directory without `.git`
+  and the branch exists
+- **THEN** `claude` is not started
+
+#### Scenario: Another branch checked out
+- **WHEN** the entry is run and the worktree is in place with the branch
+  `other` checked out
+- **THEN** `claude` is started
+
+#### Scenario: Guard for a name with a slash
+- **WHEN** the recorded name is `team/feature` and the directory is
+  `team+feature`
+- **THEN** the guard checks `.claude/worktrees/team+feature/.git` and the
+  branch `worktree-team+feature`
+
+#### Scenario: No git repository
+- **WHEN** the entry is run in a checkout where git finds no repository
+- **THEN** `claude` is started
+
 ### Requirement: Worktree comments
 An entry with `--worktree` SHALL hold a comment with the branch checked out
 in the worktree, or the recorded branch when the directory is not a readable
-worktree or has no branch checked out. It SHALL also hold a comment that the command makes a new worktree and resets
-the branch `worktree-<directory name>` when the worktree is gone.
+worktree or has no branch checked out. Two more comments SHALL say when the
+entry stops, with the branch at risk, and how to restore the worktree. All
+comments SHALL come before the first command.
 
 #### Scenario: Branch changed inside the worktree
 - **WHEN** the record names the branch `worktree-feature-a` and the worktree
@@ -73,10 +109,13 @@ the branch `worktree-<directory name>` when the worktree is gone.
 - **THEN** the branch comment names the recorded branch, not the branch of the
   checkout
 
-#### Scenario: Reset warning
-- **WHEN** a session in the worktree `feature-a` is parked
-- **THEN** a comment names the branch `worktree-feature-a` as the one that is
-  reset when the worktree is gone
+#### Scenario: Stop and restore comments
+- **WHEN** a session in the worktree `feature-a` with the branch `other` is
+  parked
+- **THEN** one comment names `worktree-feature-a` as the branch that makes the
+  entry stop when the worktree is gone
+- **AND** one comment holds
+  `git worktree add .claude/worktrees/feature-a other`
 
 ### Requirement: Comments are safe to paste
 Interactive shells can run a `#` line. The fixed text of every comment SHALL
@@ -97,7 +136,8 @@ quoted shell word.
 When the last worktree record names a worktree that is not directly under
 `<checkout>/.claude/worktrees/`,
 the entry SHALL change to that worktree and resume with
-`claude --resume <id>`, because `--worktree` cannot name it.
+`claude --resume <id>`, because `--worktree` cannot name it. `claude` SHALL
+run only when the change of directory succeeds.
 
 #### Scenario: External worktree
 - **WHEN** a session of `/work/project` that entered `/work/project-fix` is
@@ -109,8 +149,9 @@ the entry SHALL change to that worktree and resume with
 - **THEN** the entry changes to that path and holds no `--worktree` option
 
 ### Requirement: Entry for a session that left its worktree
-When the last worktree record says that no worktree is active and the session
-did not go on inside the last worktree, the entry SHALL change to the original
+When the last worktree record says that no worktree is active, and the last
+working directory recorded after the first such record that follows the last
+worktree is outside that worktree, the entry SHALL change to the original
 directory of that worktree and resume with `claude --resume <id>`. When that
 directory is inside a worktree directly under
 `<checkout>/.claude/worktrees/`, the entry SHALL use `<checkout>`.
@@ -125,10 +166,21 @@ directory is inside a worktree directly under
 - **WHEN** the transcript ends with several records without a worktree
 - **THEN** the entry uses the last record that names a worktree
 
-### Requirement: Session that goes on without a binding
-When the last worktree record says that no worktree is active, but the last
-working directory recorded after it is the last worktree or a directory in
-it, the session SHALL be treated as in that worktree.
+#### Scenario: Record without a worktree at the very end
+- **WHEN** a session left `feature-a`, worked in `/work/project`, and the
+  transcript ends with one more record without a worktree
+- **THEN** the entry holds `cd /work/project` and no `--worktree` option
+
+### Requirement: Session that ended or goes on in its worktree
+When no worktree is active, the first record without a worktree after the
+last worktree SHALL be the reference point. When no working directory is
+recorded after it, or the last one is the worktree or a directory in it, the
+session SHALL be treated as in that worktree.
+
+#### Scenario: Ended session parked from another session
+- **WHEN** a session exited in the worktree `feature-a`, no working directory
+  is recorded after that, and it is parked with `--session-id`
+- **THEN** the entry holds `claude --worktree feature-a --resume <id>`
 
 #### Scenario: Resumed from inside the worktree after an exit
 - **WHEN** a session exited the worktree `feature-a`, was resumed with
