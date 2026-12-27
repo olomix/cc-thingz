@@ -23,5 +23,5 @@
 ## 4. Integration
 
 - [x] 4.1 Set the version in `plugins/opsx-flow/.claude-plugin/plugin.json` to 0.8.0; verify that `tests/opsx-flow_test.sh` and `tests/architecture-index_test.sh` pass, the first also with `CLAUDE_JOB_DIR` exported by the parent shell
-- [ ] 4.2 With the user's agreement, open one session with a harmless command in the real agterm through the shared file with a made-up job ID, then remove it and the workspace; verify that the selection did not change and that nothing is left
+- [x] 4.2 With the user's agreement, open one session with a harmless command in the real agterm through the shared file with a made-up job ID, then remove it and the workspace; verify that the selection did not change and that nothing is left
 - [x] 4.3 Run `openspec validate background-job-workspace --type change --strict --no-interactive`; verify that it passes
