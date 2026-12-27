@@ -16,7 +16,8 @@
 # possible here (not inside agterm, or a tool is missing), 124 timeout.
 #
 # AGTERMCTL, MAILBOX_CHAT, CODEX_BIN and CLAUDE_BIN name the tools this
-# script itself runs or looks for; the tests replace them.
+# script itself runs or looks for; the tests replace them. The chair's model
+# comes from claude-model.sh, which has its own variables.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -201,6 +202,10 @@ start() {
   [[ -d $cwd && -f $context && -f $rules ]] || die "start: need --cwd DIR and --context FILE"
   [[ -n $(node "$AGTERM_SESSION_ID") ]] || die "this session is not in agterm's tree"
 
+  local chair_model chair_effort
+  chair_model=$("$here/claude-model.sh" choose) || die "start: no model for the chair"
+  read -r chair_model chair_effort <<<"$chair_model"
+
   local scratch="$cwd/.opsx-flow"
   mkdir -p "$scratch"
   save_guard "$cwd" "$context"
@@ -237,8 +242,8 @@ start() {
   # pair is appended to those the pane's environment already holds.
   # shellcheck disable=SC2016  # the pane's shell expands this text, not this script
   local git_guard='if [[ ${GIT_CONFIG_COUNT:-0} =~ ^(0|[1-9][0-9]{0,8})$ ]]; then export GIT_CONFIG_KEY_${GIT_CONFIG_COUNT:-0}=safe.bareRepository GIT_CONFIG_VALUE_${GIT_CONFIG_COUNT:-0}=explicit GIT_CONFIG_COUNT=$((${GIT_CONFIG_COUNT:-0}+1)); else echo "council: GIT_CONFIG_COUNT is not a number, the chair does not start" >&2; false; fi'
-  claude_line=$(printf 'cd %q && %s && %sclaude --model fable --effort high --permission-mode dontAsk --settings %q -n %q %q' \
-    "$cwd" "$git_guard" "$claude_env" "$settings_file" "$name" "$prompt")
+  claude_line=$(printf 'cd %q && %s && %sclaude --model %s --effort %s --permission-mode dontAsk --settings %q -n %q %q' \
+    "$cwd" "$git_guard" "$claude_env" "$chair_model" "$chair_effort" "$settings_file" "$name" "$prompt")
   ((${#codex_line} <= 4096 && ${#claude_line} <= 4096)) || die "launch line over 4096 bytes"
 
   council_sid=$("$ctl" session new --cwd "$cwd" --after "$AGTERM_SESSION_ID" --name "$name" \
@@ -286,8 +291,8 @@ start() {
       # the pane once more before the council counts as up.
       ready=1
     else
-      jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" \
-        '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, link: ("agterm://session/" + $s)}'
+      jq -n --arg s "$sid" --arg c "$left" --arg x "$right" --arg m "$model" --arg cm "$chair_model" \
+        '{session: $s, claudePane: $c, codexPane: $x, codexModel: $m, claudeModel: $cm, link: ("agterm://session/" + $s)}'
       council_sid='' settings_file=''
       return 0
     fi

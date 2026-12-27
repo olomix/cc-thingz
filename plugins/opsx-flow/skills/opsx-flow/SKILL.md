@@ -88,8 +88,20 @@ check in this skill ignores `.opsx-flow/`. Stage files by path, never with
    implementation).
 7. **Abstractions review** — for each abstractions round, the commit it
    reviewed and the head after its triage (step 12).
+8. **Models** — written when it happens: for each round of a shipped
+   profile and each council, the model of its Claude member and the reason
+   that `claude-model.sh` printed; an unknown limit with its reason; and
+   "Opus is forced for the rest of the run", with who forced it and why.
+   The model of a round is the one that
+   `revmux config --config-dir <folder>` resolves for the Claude reviewer
+   of its profile, not the one that was chosen: a project's own profile
+   wins over the choice.
 
-On a resume the file may already exist: read it first, and add to it.
+On a resume the file may already exist: read it first, and add to it. When
+item 8 says that Opus is forced, put `OPSX_FLOW_CLAUDE_MODEL=opus` in front
+of every `claude-model.sh tree` and `council.sh start` of the run, also
+after a resume and also when the user's environment names Fable: an exported
+variable does not live from one command to the next.
 Pass items 1–4 into every revmux round as context, and repeat items 3–4 in
 its scope as exclusions, so a settled point is not raised again. In a spec
 review round the scope also names `context/brief.md` of that round and the
@@ -346,6 +358,21 @@ below. Copy nothing from it into the project's `.revmux/` or into the
 user's revmux configuration. A run that starts at step 10 does this
 section before its abstractions round.
 
+The Claude reviewer of both profiles runs on Fable, which has a weekly
+limit of its own. Before **every** round of a shipped profile, after the
+comparison of the tree below, get the folder of the round:
+
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/claude-model.sh" tree <tree>
+```
+
+It prints `<folder>`: `<tree>` itself, or a copy whose Claude reviewer runs
+on Opus when 90% or more of the Fable limit is used. The copy lies in the
+user's cache folder. When the user chose the base's tree, `<tree>` here is
+that one. Use the one `<folder>` for every command of the round, and write
+the model into the brief (item 8). When the script fails, start no round and
+ask the user, naming its message.
+
 Once per run, before the first round of a shipped profile:
 
 - **The archive.** Read `paths.tasks_dir` from a plain `revmux config`
@@ -376,13 +403,14 @@ fix of the run can change a shipped file:
   worktree until the last round of a shipped profile in the run, and
   remove it on every exit of the run. This answers the revmux skill's own
   rules check for an explicit `--config-dir` inside the checkout.
-- **Both configurations.**
-  `revmux config --config-dir <tree> --tasks-dir <root>` must succeed and
+- **Both configurations.** Also before a later round whose `<folder>` is
+  not that of the round before.
+  `revmux config --config-dir <folder> --tasks-dir <root>` must succeed and
   list the profile the round runs. A plain `revmux config` must succeed
   too: it is the configuration of the final review's loop, and a project
   copy of a shipped profile without the lenses it names breaks it. Then
   run the revmux skill's preflight,
-  `preflight.sh <profile> --config-dir <tree>`. If one of the three fails,
+  `preflight.sh <profile> --config-dir <folder>`. If one of the three fails,
   start no round and ask the user, naming the cause. If the project layer
   the round runs with holds a profile with a shipped name or a lens with a
   shipped name, name that file in the report. If the branch adds such a
@@ -391,13 +419,13 @@ fix of the run can change a shipped file:
 
 In every round of a shipped profile:
 
-- Pass `--config-dir <tree>` on every revmux command of the round: the
+- Pass `--config-dir <folder>` on every revmux command of the round: the
   revmux skill's `preflight.sh` and `task-state.sh`, `revmux config`,
   `revmux new`, the launch and `revmux web`. Pass `--tasks-dir <root>` on
   all of them except `preflight.sh`, which rejects it.
 - Pass `--profile=<profile>` on the launch command. `preflight.sh` takes
   the profile as its first argument, with no option name:
-  `preflight.sh <profile> --config-dir <tree>`. `task-state.sh` and the
+  `preflight.sh <profile> --config-dir <folder>`. `task-state.sh` and the
   other commands take no profile.
 - Pass `--idle-timeout=7m` and `--hard-timeout=45m` on the launch command
   (see Review timeout).
@@ -488,8 +516,14 @@ branch is a feature branch.
 - **On a feature branch, and the original prompt says where the change
   goes** ("add it to this branch", "branch off develop"): do that, without
   asking.
-- **On a feature branch, and the prompt does not say:** ask, as one
-  question with the current branch and its last commits as context:
+- **On a feature branch in a linked worktree, and the prompt does not
+  say:** stay on the current branch, without asking. The worktree was made
+  for this work, for example by `claude -w`. The worktree is linked when
+  `git rev-parse --path-format=absolute --git-dir` and the same command
+  with `--git-common-dir` print different paths.
+- **On a feature branch in the main worktree, and the prompt does not
+  say:** ask, as one question with the current branch and its last commits
+  as context:
   1. Create a new branch from the current one.
   2. Create a new branch from a long-lived branch (list the local ones; the
      new artifacts carry over the switch).
@@ -668,6 +702,9 @@ task and the troubles in "Keep going" stay with the user.
    files and cannot search.
    The context file must be complete, its folder line included, before
    `start` or `send` runs: the members read it at once.
+   `start` chooses the chair's model as "The prompt tree" does for a
+   reviewer, and prints it as `claudeModel` with the reason on stderr:
+   write both into the brief (item 8).
    `start` prints the session and pane ids; record them in the brief
    beside the folder list. Read the user's folders again only for a new
    `start`. Later
@@ -676,7 +713,9 @@ task and the troubles in "Keep going" stay with the user.
    Exit 2 from `send` means the session is closed: `start` a new one.
    `send` cannot add a folder: when a later batch needs a checkout that
    is not in the recorded list, close the session and `start` a new
-   council with every `--add-dir` the run needs.
+   council with every `--add-dir` the run needs. Do the same, with the
+   recorded folders, when Opus was forced after the session started and its
+   chair runs on Fable: `send` would only mail that chair.
 3. **Wait** with
    `council.sh wait --session <id> --context <absolute path> --decision <absolute path>`
    as a background Bash command. The script's own timeout is 45 minutes,
@@ -722,7 +761,7 @@ itself.
 | `start` exits 5 | No council can run here: ask the user, as after a failed `check` |
 | `start` exits 1 (it prints why and what the panes showed, and closes the session) | Write the batch again as a new attempt and run `start` once more |
 | `start` exits 1 and names a trust prompt | It prints the chair's pane. If the prompt names an `--add-dir` folder, run `start` again without that folder and keep the others, and name the folder in the report. If it names the repository itself or a folder of the user's `council-dirs.txt`, which no option can leave out, ask the user this batch's questions and name the folder. If the output does not show which folder it is, leave all `--add-dir` folders out and list them in the report |
-| `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it |
+| `wait` exits 4 (both members stopped without a decision), 124 (timeout) or 2 (session closed) | Read both panes with `agtermctl session text --target <id> --window "$AGTERM_WINDOW_ID" --pane left` and `--pane right`, close the session, write the batch again as a new attempt and `start` a new council for it. When the chair's pane shows a refusal because of a usage limit, do "A used-up limit" first |
 | `wait` exits 3 (the head commit or the worktree changed during the council) | Stop. Close the session, show the user `git status --short` and `git log -3 --oneline`, and ask what to do; apply no decision of that batch |
 | The second attempt fails too | Ask the user this batch's questions (see Asking the user) and say why the council did not run |
 
@@ -847,7 +886,7 @@ user says stop. Handle trouble and continue:
 |---|---|
 | A revmux run exits 2 | Read its stderr log. If it names a failed write of the report, the review is complete: read `findings.json` from the round's archive. If it says that every source degraded, treat the round as a degraded one: the rows below apply, with the round's events and raw logs as the evidence. Otherwise run the round again |
 | A revmux run is degraded | Run the round again; a degraded run is not a clean round, and it counts as no round of step 5 and as no round of the final review's loop. For a round of a shipped profile, see the next two rows first |
-| A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer |
+| A round of a shipped profile is degraded | Before any rerun, look for a model error in the degrade reason and, for a Claude reviewer, in its raw log and its retry log in the round's `agents/` folder. When one is found, ask the user at once, name the model and the profile file, and run the round again after the answer. A usage limit of the Claude reviewer is the exception: do "A used-up limit" |
 | A round of a shipped profile is degraded because a reviewer stalled | Run it again with `--idle-timeout=10m` |
 | A check of "The prompt tree" fails | Start no round. Ask the user and name the cause |
 | The revmux launcher exits 3 | Check the round's archive first. If `findings.json` is there, the review is complete: read it. Otherwise do the steps in Watch mode |
@@ -857,6 +896,44 @@ user says stop. Handle trouble and continue:
 | The same trouble happens three times in a row | Ask the user, with what was tried |
 | The user says stop | Stop and report where the run is |
 
+### A used-up limit
+
+A Claude member was refused because of a usage limit: the degrade reason,
+the reviewer's raw log or retry log, or the chair's pane says so. A
+`rate_limit_event` with the status `allowed_warning` is no refusal.
+
+First run `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-model.sh" used-limit` once.
+It reads the usage report again and prints `fable`, `shared` or `unknown`,
+with the shares on stderr: keep both for the tests and for a question. When
+it fails, say in the question that the shares could not be read. Then test
+in this order, and ask the user at the first that holds:
+
+1. The round has another model error too: name both.
+2. The member ran on Opus.
+3. The refusal names a shared limit: a rejected `rate_limit_event` whose
+   `rateLimitType` is `five_hour` or `seven_day`, or a message about the
+   session limit or the weekly limit of all models.
+4. `used-limit` printed anything except `fable`, or failed.
+5. For a round: with `OPSX_FLOW_CLAUDE_MODEL=opus` in front of
+   `claude-model.sh tree`, `revmux config` does not resolve the Claude
+   reviewer to Opus. The project's own profile names another model: name
+   that file.
+
+When none holds, the Fable limit ran out. **Do not ask**, also when the
+user forced Fable: write "Opus is forced for the rest of the run" into the
+brief (item 8), and run the round, or the council's second attempt, again
+on Opus.
+
+The question names the limit and the shares. Its options, besides "stop
+the run":
+
+- a shared or an unknown limit, on Fable: go on with Opus for the rest of
+  the run; the same again after the reset
+- a limit reached on Opus: the same again after the reset
+- the project's profile: the user changes the named file, then again
+- another model error: as for that error alone
+- for a council, in each case: the user answers this batch's questions
+
 ## Report
 
 Narrate each step in one line. End with a table:
@@ -864,7 +941,12 @@ loop | rounds | auto-fixed | council-decided | asked | rejected | commits.
 For the spec review, `rounds` counts the first round, the recheck and a
 round that a decision asked for; a degraded run is not counted. Say when
 the prompt tree came from the reviewed checkout, and name every project
-file that replaced a shipped profile or a shipped lens. For the final
+file that replaced a shipped profile or a shipped lens, for a profile with
+the model that revmux resolved for its Claude reviewer, Fable included.
+Name each round and each council that ran on Opus in place of Fable, with
+the reason. When the Fable limit ran out during the run, say: "Fable was out
+of limits, Opus was used." Say once when the limit could not be read, and
+why. For the final
 review, count the abstractions rounds and the rounds of the loop
 separately, and name the base and how it was resolved. Without an index,
 say once: "No index in `docs/architecture.md`: abstractions were found by

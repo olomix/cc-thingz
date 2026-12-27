@@ -322,6 +322,9 @@ file: the outcome, the reasons and the dissent for every question. The run
 applies the decisions, reuses the session for later questions, closes it at
 the end, and lists every question and its chosen solution in the report.
 
+The Claude member runs on Fable, or on Opus when the Fable limit is nearly
+used (see [Fable or Opus](#fable-or-opus)).
+
 The council members only research:
 
 - Claude Code runs in `dontAsk` mode with an allow list: reads, web search,
@@ -414,14 +417,48 @@ The council members only research:
   your files, so it shows the folders of `council-dirs.txt` only. Files
   older than a week are removed at the next start.
 
+### Fable or Opus
+
+The Claude reviewer of the shipped profiles and the Claude member of the
+council run on Fable at effort `high`. Fable has a weekly limit of its own,
+so before each such round and each council start `scripts/claude-model.sh`
+reads the usage report (`claude -p "/usage"`, which uses no tokens). When
+90% or more of the Fable limit is used, Opus at effort `xhigh` takes its
+place. For revmux the script makes a copy of the prompt folder in
+`${XDG_CACHE_HOME:-~/.cache}/opsx-flow/`; copies older than a week are
+removed.
+
+- The script knows the present text of the report. When it finds no share
+  for Fable there, Haiku reads the numbers from the report instead: after a
+  Claude Code update that changes the text, or at each check on an account
+  without a Fable limit. That costs about 20,000 input tokens of Haiku; a
+  forced model (below) avoids it. When Haiku fails too, Fable stays and the
+  report of the run says so.
+- `OPSX_FLOW_FABLE_MAX` is the threshold in percent, 90 by default. With
+  100, Fable runs until the report shows that its limit is used up.
+- `OPSX_FLOW_CLAUDE_MODEL=fable` or `=opus` forces the model and skips the
+  check.
+- When the Fable limit runs out during a round or a council, the run
+  repeats it on Opus, stays on Opus and does not ask, also when you forced
+  Fable. The final report says so.
+- The run asks you when Opus may not help or cannot be used: a limit that
+  all Claude models share is used up, the usage report does not show which
+  limit it was, the limit was reached on Opus, or your project's own copy of
+  the profile names another model.
+
+The review loop of the final review uses your own revmux configuration, so
+this choice does not apply to it.
+
 ### The spec review
 
 The review of the plan, before any code exists, runs a revmux profile that
 the plugin ships in its `revmux/` folder:
 
 - `prompts/profiles/opsx-spec.md`: two reviewers with the same three
-  lenses, `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`; synthesis
-  and verify run on `claude/opus:high`. The reviewers are told to change
+  lenses, `codex/gpt-6.3-astra:xhigh` and `claude/fable:high`, or
+  `claude/opus:xhigh` when the Fable limit is nearly used (see
+  [Fable or Opus](#fable-or-opus)); synthesis and verify run on
+  `claude/opus:high`. The reviewers are told to change
   nothing.
 - `lenses/opsx-spec-architect.md`: are the plan's statements about the
   existing code true, does the design fit that code, must a refactor come
@@ -441,8 +478,8 @@ the plugin ships in its `revmux/` folder:
   leaves without a caller; code that only tests call counts. It looks only
   at what the change touches.
 
-The skill passes that folder to revmux with `--config-dir` and copies
-nothing into your project or your configuration. This holds for every
+The skill passes that folder, or its Opus copy, to revmux with
+`--config-dir` and copies nothing into your project or your configuration. This holds for every
 round of a shipped profile: the spec review rounds, and the abstractions
 round of the final review (below). What to know:
 
@@ -495,7 +532,8 @@ First, one **abstractions round**: the shipped profile
 `opsx-impl-abstractions`, two reviewers with the lens `opsx-abstractions`
 only, in a revmux task of its own. It asks one question of the code: where
 does it build or call a second mechanism beside an existing abstraction,
-and what did the change leave without a caller.
+and what did the change leave without a caller. Its Claude reviewer follows
+the same rule for Fable and Opus.
 
 Then the **review loop**, by the loop mode of the revmux skill, with your
 ordinary revmux configuration and its stock profiles. Every round reviews
