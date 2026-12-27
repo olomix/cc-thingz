@@ -13,7 +13,7 @@
 #   council.sh panes --session SID  (print the text of both panes)
 #   council.sh close --session SID
 #   council.sh cleanup [--change CHANGE]  (remove the empty workspace of a
-#       background job; nothing to do in any other session)
+#       background job and print what is left; nothing to do elsewhere)
 #   council.sh settings [DIR]  (print the chair's settings for repo DIR, with
 #       the folders of the user's council-dirs.txt and none from --add-dir)
 #
@@ -446,7 +446,17 @@ panes() {
 cleanup() {
   [[ $# -eq 0 || ($# -eq 2 && $1 == --change) ]] || die "cleanup: only --change CHANGE"
   in_background_job || return 0
-  remove_empty_workspace "${2:-}" || die "agterm did not remove the workspace"
+  local name found sessions
+  name=$(workspace_name "${2:-}")
+  if ! remove_empty_workspace "${2:-}" || ! found=$(find_workspace "${2:-}"); then
+    die "agterm does not answer: the workspace \"$name\" can still be there"
+  fi
+  if [[ -z $found ]]; then
+    echo "council: there is no workspace \"$name\" now"
+  else
+    read -r _ _ sessions <<<"$found"
+    echo "council: the workspace \"$name\" stays, sessions in it: $sessions"
+  fi
 }
 
 cmd=${1:-}

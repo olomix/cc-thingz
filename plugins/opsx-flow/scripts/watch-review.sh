@@ -48,6 +48,12 @@ runner_pid() {
   cat "$folder/pid" 2>/dev/null || true
 }
 
+# Take the runner's place, so that a program which starts late runs nothing.
+# Fail when the runner was first: then a review runs.
+claim_start() {
+  (set -C && : >"$folder/pid") 2>/dev/null
+}
+
 finish() {
   finished=1
   exit "$1"
@@ -72,6 +78,12 @@ leave() {
 stop() {
   stopped=1
   finish "$1"
+}
+
+ended_early() {
+  echo "watch-review: the session closed before the review finished" >&2
+  cat "$folder/stderr" >&2 2>/dev/null || true
+  finish 3
 }
 
 no_window() {
@@ -141,29 +153,29 @@ review_in_session() {
     --command "/bin/bash $folder/run"); then
     read -r window session <<<"$opened"
     echo "watch-review: the review runs in agterm://session/$session" >&2
-  elif [[ -n $(runner_pid) ]]; then
-    # agterm answered too late. A second review must not start beside this one.
-    echo "watch-review: the review runs in agterm, in $(workspace_name "$change")" >&2
-  else
+  elif claim_start; then
     remove_empty_workspace "$change" || true
     no_window "agterm opened no session"
+  else
+    # agterm answered too late. A second review must not start beside this one.
+    echo "watch-review: the review runs in agterm, in $(workspace_name "$change")" >&2
   fi
 
   local pid='' deadline=$((SECONDS + ${OPSX_FLOW_START_TIMEOUT:-30}))
   while [[ ! -f $folder/status ]]; do
     if [[ -z $pid ]]; then
       pid=$(runner_pid)
-      if [[ -z $pid ]] && ((SECONDS >= deadline)); then
+      if [[ -z $pid ]] && ((SECONDS >= deadline)) && claim_start; then
         agterm_call session close --target "$session" --window "$window" >/dev/null 2>&1 || true
         remove_empty_workspace "$change" || true
         no_window "the session did not start its program"
       fi
+      # The runner took the file and ended before it wrote its PID.
+      [[ -n $pid ]] || ((SECONDS < deadline + 5)) || ended_early
     elif ! kill -0 "$pid" 2>/dev/null; then
       # It can have ended between the two tests.
       [[ ! -f $folder/status ]] || break
-      echo "watch-review: the session closed before the review finished" >&2
-      cat "$folder/stderr" >&2 2>/dev/null || true
-      finish 3
+      ended_early
     fi
     # A signal to the process group ends this sleep too.
     sleep 0.2 || true

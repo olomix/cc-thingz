@@ -153,7 +153,9 @@ the same job gets its own workspace.
   in place of raw `agtermctl` calls, whose window and sender would come from
   the wrong variables. They work the same outside a background job.
 - `cleanup --change NAME` removes the empty workspace of that change and does
-  nothing outside a background job. The skill runs it after the last `close`.
+  nothing outside a background job. In one it prints whether the workspace is
+  gone or how many sessions it still holds, because the report must say so.
+  The skill runs it after the last `close`.
 
 ### watch-review.sh
 
@@ -182,8 +184,10 @@ In a background job the script does not call the launcher:
    revmux wrote to stderr, and change 0 and 1 into 3.
 
 The script keeps the ID of the session it opened, and closes it only after a
-failed start: no PID was published, which it checks once more immediately
-before the close. Then it removes the empty workspace and the folder, the
+failed start. Before the close, and before any other cleanup, it claims the PID
+file itself, in the same way as the runner. When the claim fails, a runner was
+first and the script waits for it. When it succeeds, a program that starts
+later runs nothing. Then it removes the empty workspace and the folder, the
 folder also when the close fails, so that a program that starts late finds no
 runner. Once a PID is published it never closes the session: a `--command`
 session closes by itself, and what is still open under its ID can be a pane or

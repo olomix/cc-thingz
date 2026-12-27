@@ -15,7 +15,9 @@
 # FAKE_AGTERM_DOWN: no answer. FAKE_AGTERM_HANG: "all" or "tree" never returns.
 # FAKE_AGTERM_REFUSE: `session new` fails. FAKE_AGTERM_ASLEEP: a new session
 # never runs its command, as with a sleeping display. FAKE_AGTERM_LATE: the
-# session opens and runs, but the answer does not arrive.
+# session opens and runs, but the answer does not arrive. FAKE_AGTERM_STALL:
+# the same, and the command runs only when the next `tree` is asked; with
+# "start" the answer does arrive, and closing the session fails.
 # shellcheck disable=SC2016  # the $names in single quotes are jq variables
 set -euo pipefail
 
@@ -64,6 +66,12 @@ if [[ ${FAKE_AGTERM_HANG:-} == all || ${FAKE_AGTERM_HANG:-} == "${1:-}" ]]; then
   exec sleep 60
 fi
 
+# start_program ID COMMAND : run it as the session's program.
+start_program() {
+  perl -e 'use POSIX; fork and exit; POSIX::setsid(); exec @ARGV' \
+    "${BASH_SOURCE[0]}" __run "$1" "$2" </dev/null >/dev/null 2>&1
+}
+
 # opt NAME ARGS... : print the value that follows --NAME.
 opt() {
   local name=$1
@@ -98,6 +106,12 @@ case "${1:-} ${2:-}" in
     jq -c --arg f "$front" '{ok: true, result: {windows: map(. + {active: (.id == $f)})}}' <<<"$windows"
     ;;
   "tree --json")
+    if [[ -e $dir/pending ]]; then
+      read -r id command <"$dir/pending"
+      rm "$dir/pending"
+      start_program "$id" "$command"
+      sleep 0.5
+    fi
     jq --arg w "$window" --slurpfile spaces "$spaces" '
       map(select(.window == $w)) as $sessions |
       {ok: true, result: {tree: {workspaces: (
@@ -132,9 +146,11 @@ case "${1:-} ${2:-}" in
       '. + [{id: $id, window: $w, workspace: (if $space == "" then null else $space end),
         cwd: $cwd, foreground: null, splitForeground: null, surfaces: []}]'
     command=$(opt command "$@")
-    if [[ -n $command && -z ${FAKE_AGTERM_ASLEEP:-} ]]; then
-      perl -e 'use POSIX; fork and exit; POSIX::setsid(); exec @ARGV' \
-        "${BASH_SOURCE[0]}" __run "$id" "$command" </dev/null >/dev/null 2>&1
+    if [[ -n ${FAKE_AGTERM_STALL:-} ]]; then
+      echo "$id $command" >"$dir/pending"
+      [[ $FAKE_AGTERM_STALL == start ]] || exit 1
+    elif [[ -n $command && -z ${FAKE_AGTERM_ASLEEP:-} ]]; then
+      start_program "$id" "$command"
     fi
     if [[ -n ${FAKE_AGTERM_LATE:-} ]]; then
       until [[ -e $dir/pid-$id ]]; do sleep 0.05; done
@@ -165,6 +181,7 @@ case "${1:-} ${2:-}" in
     fi
     ;;
   "session close")
+    [[ ${FAKE_AGTERM_STALL:-} != start ]] || exit 1
     [[ ! -e $dir/pid-$target ]] || kill -HUP -- "-$(cat "$dir/pid-$target")" 2>/dev/null || true
     update --arg id "$target" 'map(select(.id != $id))'
     ;;

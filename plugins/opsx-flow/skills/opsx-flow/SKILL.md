@@ -986,8 +986,9 @@ gating finding that the user chose to leave.
 Then list every question of the run, the superseded ones included:
 ID | question | decided by (council, user) | outcome | solution chosen |
 dissent. Name the decision files in `.opsx-flow/` that hold the reasons,
-and confirm that the council session is closed. In a background job say also
-whether the workspace is gone or what it still holds.
+and confirm that the council session is closed. In a background job quote also
+the line that `council.sh cleanup` printed about the workspace, or its error
+when agterm did not answer.
 If the members had commands refused, list them, each distinct command
 once: member | command | what it was for | the rule line to add. Write the
 rule line ready to paste into `~/.config/opsx-flow/council-allow.txt`, as narrow as the

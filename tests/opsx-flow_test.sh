@@ -117,7 +117,7 @@ make_sandbox() {
   export COUNCIL_POLL=0.1 COUNCIL_HANDSHAKE_TIMEOUT=2 COUNCIL_ALLOW_FILE="$SANDBOX/own-allow.txt"
   export XDG_CACHE_HOME="$SANDBOX/cache"
   export COUNCIL_DIRS_FILE="$SANDBOX/own-dirs.txt"
-  unset CLAUDE_JOB_DIR CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
+  unset CLAUDE_JOB_DIR REVMUX_AUTO_EXIT CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
     FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL \
     OPSX_FLOW_CLAUDE_MODEL OPSX_FLOW_FABLE_MAX OPSX_FLOW_CALL_TIMEOUT \
     FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_SONNET FAKE_VERBOSE FAKE_USAGE FAKE_HAIKU
@@ -1057,12 +1057,12 @@ haiku_json() {
 
 test_sandbox_isolates_model() {
   assert "make_sandbox drops the model and job settings of the parent shell" bash -c '
-    export OPSX_FLOW_CLAUDE_MODEL=opus OPSX_FLOW_FABLE_MAX=1 FAKE_FABLE=5 CLAUDE_JOB_DIR=/jobs/abc
+    export OPSX_FLOW_CLAUDE_MODEL=opus OPSX_FLOW_FABLE_MAX=1 FAKE_FABLE=5 CLAUDE_JOB_DIR=/jobs/abc REVMUX_AUTO_EXIT=0
     eval "$1"
     SCRIPT_DIR=$2 FAKE_TOOL=x
     make_sandbox
     rm -rf "$SANDBOX"
-    [[ -z ${OPSX_FLOW_CLAUDE_MODEL+x}${OPSX_FLOW_FABLE_MAX+x}${FAKE_FABLE+x}${CLAUDE_JOB_DIR+x} ]]' \
+    [[ -z ${OPSX_FLOW_CLAUDE_MODEL+x}${OPSX_FLOW_FABLE_MAX+x}${FAKE_FABLE+x}${CLAUDE_JOB_DIR+x}${REVMUX_AUTO_EXIT+x} ]]' \
     _ "$(declare -f make_sandbox)" "$SCRIPT_DIR"
 }
 
@@ -1249,7 +1249,7 @@ test_model_rules() {
   assert "the chair's model goes into the brief" contains 'prints it as `claudeModel`' "$council"
   assert "an open council on Fable is replaced when Opus is forced" \
     contains 'when Opus was forced after the session started and its chair runs on Fable' "$council"
-  assert "the panes are read in the driver's window" \
+  assert "the panes are read through council.sh" \
     contains 'council.sh panes --session <id>' "$council"
   assert "a stopped chair is tested for a used-up limit" contains 'do "A used-up limit" first' "$council"
 
@@ -1634,8 +1634,6 @@ test_wait() {
   rm -rf "$SANDBOX"
 }
 
-# --- Runner -------------------------------------------------------------------
-
 # --- Tests: a background job --------------------------------------------------
 
 # as_job COMMAND... : run it as the background job job1, whose daemon was
@@ -1796,13 +1794,19 @@ test_job_council() {
   assert_eq "a finished decision wins over a closed session" "0" "$(job_wait)"
   assert_eq "a finished decision counts without an answer" "0" "$(FAKE_AGTERM_DOWN=1 job_wait)"
 
-  as_job "$COUNCIL" cleanup --change c1
+  assert_eq "cleanup names a workspace that stays" \
+    'council: the workspace "opsx-flow: c1 (job1)" stays, sessions in it: 1' \
+    "$(as_job "$COUNCIL" cleanup --change c1)"
   assert "cleanup leaves a workspace with a session" contains "c1 (job1)" "$(workspaces)"
   "$AGTERMCTL" session close --target NEW-2 --window WINDOW
   assert_eq "an ordinary session cleans up nothing" "0" "$(status_of "$COUNCIL" cleanup --change c1)"
   assert "the empty workspace is still there" contains "c1 (job1)" "$(workspaces)"
-  as_job "$COUNCIL" cleanup --change c1
+  assert_eq "an ordinary session gets no line" "" "$("$COUNCIL" cleanup --change c1)"
+  assert_eq "cleanup says when it is gone" 'council: there is no workspace "opsx-flow: c1 (job1)" now' \
+    "$(as_job "$COUNCIL" cleanup --change c1)"
   assert_eq "cleanup removes it when it is empty" "" "$(workspaces)"
+  assert_eq "cleanup fails when agterm does not answer" "1" \
+    "$(FAKE_AGTERM_DOWN=1 status_of as_job "$COUNCIL" cleanup --change c1)"
   assert_eq "a second cleanup is no error" "0" "$(status_of as_job "$COUNCIL" cleanup --change c1)"
   rm -rf "$SANDBOX"
 }
@@ -1867,6 +1871,7 @@ test_job_rules() {
   assert "the user gets the council's link" contains 'Give the user the `link`' "$council"
   assert "the end of a run cleans up" contains 'council.sh cleanup --change <change>' "$(step_text 13)"
   assert "a stop cleans up" contains 'run `council.sh cleanup --change <change>`' "$keep"
+  assert "the report quotes the cleanup" contains 'the line that `council.sh cleanup` printed' "$(section_text Report)"
   assert "a round gets the change" contains 'watch-review.sh" --change <change> <launch-revmux.sh>' "$watch"
   assert "the user gets the review's link" contains 'give the user the link' "$watch"
   assert "the wait for the link has a limit" contains 'for at most 60 seconds' "$watch"
@@ -1998,6 +2003,17 @@ test_job_review_refused() {
   failed_start "a refused session" "agterm opened no session"
   assert_eq "a session that never starts exits 3" "3" "$(FAKE_AGTERM_ASLEEP=1 status_of review --run 1)"
   failed_start "a sleeping display" "the session did not start its program"
+  assert_eq "a session that starts during the cleanup exits 3" "3" "$(FAKE_AGTERM_STALL=1 status_of review --run 1)"
+  assert "its late program runs no review" test ! -e "$FAKE/runs"
+  assert "so it is a failed start" contains "without a window: agterm opened no session" "$(cat "$ERR")"
+  assert "its session closes by itself" until_true session_gone
+  assert_eq "a session that starts after the time limit exits 3" "3" \
+    "$(FAKE_AGTERM_STALL=start status_of review --run 1)"
+  assert "its late program runs no review either" test ! -e "$FAKE/runs"
+  assert "so it is a failed start too" \
+    contains "without a window: the session did not start its program" "$(cat "$ERR")"
+  assert "its session closes by itself too" until_true session_gone
+  as_job "$COUNCIL" cleanup --change c1 >/dev/null
   JOB_ENV=(TMPDIR="$SANDBOX/none")
   assert_eq "a folder that cannot be made exits 3" "3" "$(status_of review --run 1)"
   failed_start "no folder" "no folder"
@@ -2028,7 +2044,7 @@ test_job_review_running() {
   review --run 1 >"$SANDBOX/out" &
   wrapper=$!
   assert "revmux starts" until_true test -e "$FAKE/seen"
-  assert "the link is there while the review runs" contains "agterm://session/NEW-3" "$(cat "$ERR")"
+  assert "the link is there while the review runs" until_true grep -q 'agterm://session/NEW-3' "$ERR"
   assert_eq "the council and one review are open" "DRIVER,NEW-2,NEW-3" "$(open_sessions)"
   command="$(sed -n 's/.*--command //p' "$FAKE_AGTERM_DIR/calls" | tail -1)"
   pidfile="$(find "$SANDBOX/tmp" -name pid)"
@@ -2133,6 +2149,8 @@ test_job_review_variables() {
   ours="$(sed -n '/^forwarded=(/,/)$/p' "$WATCH" | sed 's/forwarded=(//; s/)//' | xargs -n 1 | sort)"
   assert_eq "a review gets the variables that the launcher forwards" "$theirs" "$ours"
 }
+
+# --- Runner -------------------------------------------------------------------
 
 main() {
   test_manifests
