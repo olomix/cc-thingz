@@ -13,6 +13,7 @@ PLUGIN_DIR="$REPO_ROOT/plugins/opsx-flow"
 SKILL_DIR="$PLUGIN_DIR/skills/opsx-flow"
 COUNCIL="$PLUGIN_DIR/scripts/council.sh"
 WATCH="$PLUGIN_DIR/scripts/watch-review.sh"
+MODEL="$PLUGIN_DIR/scripts/claude-model.sh"
 MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 FAKE_TOOL="$SCRIPT_DIR/fixtures/fake-council-tool.sh"
 TREE="$PLUGIN_DIR/revmux"
@@ -114,7 +115,10 @@ make_sandbox() {
   export XDG_CACHE_HOME="$SANDBOX/cache"
   export COUNCIL_DIRS_FILE="$SANDBOX/own-dirs.txt"
   unset CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
-    FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL
+    FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL \
+    OPSX_FLOW_CLAUDE_MODEL OPSX_FLOW_FABLE_MAX OPSX_FLOW_CALL_TIMEOUT \
+    FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_USAGE FAKE_HAIKU
+  export FAKE_CLAUDE_CALLS="$SANDBOX/claude-calls"
 }
 
 calls() {
@@ -396,6 +400,20 @@ verify claude opus high"
   assert_eq "revmux resolves the shipped runners" "$expected" "$(runners "$config" opsx-spec)"
   assert_eq "revmux resolves the runners of the abstractions profile" "$expected" \
     "$(runners "$config" opsx-impl-abstractions)"
+  local opus_tree expected_opus
+  opus_tree="$(OPSX_FLOW_CLAUDE_MODEL=opus "$MODEL" tree "$TREE" 2>/dev/null)"
+  config="$(cd "$dir" && "$revmux" config --config-dir "$opus_tree")"
+  expected_opus="${expected/fable claude fable high/opus claude opus xhigh}"
+  assert_eq "revmux resolves the Opus copy of the spec profile" "$expected_opus" "$(runners "$config" opsx-spec)"
+  assert_eq "revmux resolves the Opus copy of the abstractions profile" "$expected_opus" \
+    "$(runners "$config" opsx-impl-abstractions)"
+  mkdir -p "$dir/.revmux/prompts/profiles" "$dir/.revmux/lenses"
+  cp "$TREE/prompts/profiles/opsx-spec.md" "$dir/.revmux/prompts/profiles/"
+  cp "$TREE"/lenses/*.md "$dir/.revmux/lenses/"
+  assert_eq "a project copy of the profile keeps Fable beside the Opus copy" "$expected" \
+    "$(runners "$(cd "$dir" && "$revmux" config --config-dir "$opus_tree")" opsx-spec)"
+  rm -rf "$dir/.revmux"
+  config="$(cd "$dir" && "$revmux" config --config-dir "$TREE")"
   assert_eq "revmux resolves the three shipped lenses" \
     "opsx-abstractions opsx-spec-architect opsx-spec-coherence" \
     "$(jq -r '[.lenses[].name | select(startswith("opsx-"))] | sort | join(" ")' <<<"$config")"
@@ -481,7 +499,7 @@ test_spec_review_rules() {
   assert "the preflight takes no archive root" \
     contains 'except `preflight.sh`, which rejects it' "$tree"
   assert "the preflight takes the profile as an argument" \
-    contains 'preflight.sh <profile> --config-dir <tree>' "$tree"
+    contains 'preflight.sh <profile> --config-dir <folder>' "$tree"
   assert "no script gets a profile option" lacks '`--profile=<profile>` and `--config-dir <tree>` on every' "$tree"
   assert "the inventory takes no profile" contains '`task-state.sh` and the other commands take no profile' "$tree"
   assert "the base's worktree lives until the last round of a shipped profile" \
@@ -510,7 +528,7 @@ test_spec_review_rules() {
   assert "the base's tree is offered only when it holds the profile" \
     contains 'only when the base holds `prompts/profiles/<profile>.md`' "$tree"
   assert "the configuration with the tree is checked" \
-    contains 'revmux config --config-dir <tree> --tasks-dir <root>' "$tree"
+    contains 'revmux config --config-dir <folder> --tasks-dir <root>' "$tree"
   assert "the ordinary configuration is checked" \
     contains 'A plain `revmux config` must succeed too' "$tree"
   assert "an unused branch override is reported" \
@@ -1015,6 +1033,234 @@ test_settings() {
   rm -rf "$SANDBOX"
 }
 
+# --- Tests: the model of the Claude members -------------------------------------
+
+# model <command> [VAR=value...] : stdout of claude-model.sh; stderr goes to
+# $SANDBOX/err and the recorded calls start empty.
+model() {
+  local cmd="$1"
+  shift
+  : >"$FAKE_CLAUDE_CALLS"
+  env "$@" "$MODEL" "$cmd" 2>"$SANDBOX/err"
+}
+
+haiku_json() {
+  printf '{"fable_percent": %s, "all_models_percent": %s, "session_percent": %s}' "$1" "$2" "$3"
+}
+
+test_sandbox_isolates_model() {
+  assert "make_sandbox drops the model settings of the parent shell" bash -c '
+    export OPSX_FLOW_CLAUDE_MODEL=opus OPSX_FLOW_FABLE_MAX=1 FAKE_FABLE=5
+    eval "$1"
+    SCRIPT_DIR=$2 FAKE_TOOL=x
+    make_sandbox
+    rm -rf "$SANDBOX"
+    [[ -z ${OPSX_FLOW_CLAUDE_MODEL+x}${OPSX_FLOW_FABLE_MAX+x}${FAKE_FABLE+x} ]]' \
+    _ "$(declare -f make_sandbox)" "$SCRIPT_DIR"
+}
+
+test_model_choose() {
+  make_sandbox
+  assert_eq "99% selects Opus" "opus xhigh" "$(model choose FAKE_FABLE=99)"
+  assert "the reason names the share and the threshold" \
+    contains '99% of the Fable limit is used, the threshold is 90%' "$(cat "$SANDBOX/err")"
+  assert_eq "a known text asks no model" "usage" "$(cut -d' ' -f1 "$FAKE_CLAUDE_CALLS")"
+  assert_eq "the threshold itself selects Opus" "opus xhigh" "$(model choose FAKE_FABLE=90)"
+  assert_eq "89% keeps Fable" "fable high" "$(model choose FAKE_FABLE=89)"
+  assert_eq "a high shared limit alone keeps Fable" "fable high" "$(model choose FAKE_FABLE=40 FAKE_ALL=95)"
+  assert_eq "the user's threshold counts" "opus xhigh" \
+    "$(model choose FAKE_FABLE=60 OPSX_FLOW_FABLE_MAX=50)"
+  local bad
+  for bad in 101 -1 many 09 5.5; do
+    assert_eq "the threshold $bad becomes 90" "fable high" \
+      "$(model choose FAKE_FABLE=89 OPSX_FLOW_FABLE_MAX="$bad")"
+    assert "the warning names $bad" contains "'$bad'; 90 is used" "$(cat "$SANDBOX/err")"
+  done
+
+  assert_eq "Opus can be forced" "opus xhigh" "$(model choose FAKE_FABLE=1 OPSX_FLOW_CLAUDE_MODEL=opus)"
+  assert_eq "a forced Opus reads no limit" "" "$(cat "$FAKE_CLAUDE_CALLS")"
+  assert_eq "Fable can be forced" "fable high" "$(model choose FAKE_FABLE=99 OPSX_FLOW_CLAUDE_MODEL=fable)"
+  assert_eq "a forced Fable reads no limit" "" "$(cat "$FAKE_CLAUDE_CALLS")"
+  assert "the reason says that it was forced" contains 'forced by OPSX_FLOW_CLAUDE_MODEL' "$(cat "$SANDBOX/err")"
+  assert_eq "another name fails" "1" "$(OPSX_FLOW_CLAUDE_MODEL=sonnet status_of "$MODEL" choose)"
+  model choose OPSX_FLOW_CLAUDE_MODEL=sonnet >/dev/null || true
+  assert "the error names the valid names" contains 'must be fable or opus' "$(cat "$SANDBOX/err")"
+  rm -rf "$SANDBOX"
+}
+
+test_model_unknown() {
+  make_sandbox
+  local mode
+  for mode in invalid error; do
+    assert_eq "usage command, $mode: Fable stays" "fable high" "$(model choose FAKE_FABLE=99 FAKE_USAGE=$mode)"
+    assert "usage command, $mode: the message says unknown" contains 'its limit is unknown' "$(cat "$SANDBOX/err")"
+    assert_eq "usage command, $mode: Haiku is not asked" "usage" "$(cut -d' ' -f1 "$FAKE_CLAUDE_CALLS")"
+  done
+  assert_eq "no report keeps Fable" "fable high" "$(model choose)"
+  assert_eq "a missing Claude Code keeps Fable" "fable high" "$(model choose CLAUDE_BIN="$SANDBOX/none")"
+
+  # The fake's child holds stdout for 4 seconds after the alarm.
+  local begin=$SECONDS
+  assert_eq "a hang keeps Fable" "fable high" \
+    "$(model choose FAKE_FABLE=99 FAKE_USAGE=hang OPSX_FLOW_CALL_TIMEOUT=1)"
+  assert "the alarm ends the check" test $((SECONDS - begin)) -lt 4
+  rm -rf "$SANDBOX"
+}
+
+test_model_haiku() {
+  make_sandbox
+  assert_eq "Haiku reads a changed wording" "opus xhigh" \
+    "$(model choose FAKE_FABLE=99 FAKE_USAGE=reworded FAKE_HAIKU="$(haiku_json 99 66 null)")"
+  assert "the message says that Haiku read it" contains 'read by Haiku' "$(cat "$SANDBOX/err")"
+  assert_eq "a fraction is rounded down" "fable high" \
+    "$(model choose FAKE_FABLE= FAKE_HAIKU="$(haiku_json 89.9 66 null)")"
+  local answer
+  for answer in null 101 -1 '"99"'; do
+    assert_eq "Haiku answers $answer: Fable stays" "fable high" \
+      "$(model choose FAKE_FABLE= FAKE_HAIKU="$(haiku_json "$answer" 66 null)")"
+    assert "Haiku answers $answer: the limit is unknown" contains 'its limit is unknown' "$(cat "$SANDBOX/err")"
+  done
+  assert_eq "a failed Haiku keeps Fable" "fable high" "$(model choose FAKE_FABLE=)"
+  assert_eq "Haiku was asked" "usage haiku" "$(cut -d' ' -f1 "$FAKE_CLAUDE_CALLS" | tr '\n' ' ' | sed 's/ $//')"
+
+  model choose FAKE_FABLE= ANTHROPIC_API_KEY=secret CLAUDE_CONFIG_DIR=/cfg >/dev/null
+  assert_eq "both calls run without the API key and with the driver's profile" "2" \
+    "$(grep -c 'key=none config=/cfg' "$FAKE_CLAUDE_CALLS")"
+  assert_eq "both calls run in safe mode and save no session" "2" \
+    "$(grep -c -- '--safe-mode --no-session-persistence' "$FAKE_CLAUDE_CALLS")"
+  rm -rf "$SANDBOX"
+}
+
+test_model_used_limit() {
+  make_sandbox
+  # limit <expected> <description> [VAR=value...]
+  limit() {
+    local expected="$1" desc="$2"
+    shift 2
+    assert_eq "used-limit: $desc" "$expected" "$(model used-limit "$@")"
+  }
+  limit fable "Fable 99, all models 66" FAKE_FABLE=99
+  assert "the message names the shares" contains 'Fable 99, all models 66' "$(cat "$SANDBOX/err")"
+  assert_eq "a known text asks no model" "usage" "$(cut -d' ' -f1 "$FAKE_CLAUDE_CALLS")"
+  limit fable "Fable at the threshold" FAKE_FABLE=90
+  limit unknown "Fable below the threshold" FAKE_FABLE=89
+  limit fable "a session with room" FAKE_FABLE=99 FAKE_SESSION=30
+  limit shared "all models at 100" FAKE_FABLE=99 FAKE_ALL=100
+  limit shared "the session at 100" FAKE_FABLE=99 FAKE_SESSION=100
+  limit shared "a shared limit without a Fable line" FAKE_FABLE= FAKE_ALL=100
+  limit unknown "no line for all models" FAKE_FABLE=99 FAKE_ALL=
+  limit unknown "no Fable line" FAKE_FABLE=
+  limit unknown "a Fable share that is no number" FAKE_FABLE=many
+  limit unknown "a session share that is no number" FAKE_FABLE=99 FAKE_SESSION=many
+  limit fable "Haiku gives the session share" FAKE_FABLE=99 FAKE_SESSION=many \
+    FAKE_HAIKU="$(haiku_json 99 66 30)"
+  limit fable "Haiku reads a changed wording" FAKE_FABLE=99 FAKE_USAGE=reworded \
+    FAKE_HAIKU="$(haiku_json 99 66 null)"
+  limit shared "Haiku reads a used session" FAKE_FABLE= FAKE_ALL= FAKE_HAIKU="$(haiku_json 99 66 100)"
+  limit unknown "an unreadable report" FAKE_FABLE=99 FAKE_USAGE=invalid
+  limit fable "a forced Opus changes nothing" FAKE_FABLE=99 OPSX_FLOW_CLAUDE_MODEL=opus
+  limit unknown "a forced Fable changes nothing" FAKE_FABLE=50 OPSX_FLOW_CLAUDE_MODEL=fable
+  rm -rf "$SANDBOX"
+}
+
+test_model_tree() {
+  make_sandbox
+  local state="$XDG_CACHE_HOME/opsx-flow" src="$SANDBOX/source" copy second
+  # The date of a plugin that was installed long ago.
+  cp -R "$TREE" "$src"
+  find "$src" -exec touch -t 200001010000 {} +
+  assert_eq "Fable uses the given tree" "$src" "$(FAKE_FABLE=10 "$MODEL" tree "$src" 2>/dev/null)"
+  assert "Fable makes no copy" test ! -e "$state"
+  assert_eq "a folder without profiles fails" "1" "$(FAKE_FABLE=99 status_of "$MODEL" tree "$SANDBOX")"
+
+  mkdir -p "$state/revmux-tree.oldold/prompts" "$state/revmux-tree.manual-one"
+  touch "$state/revmux-tree.oldold/prompts/file" "$state/revmux-tree.abcdef" "$state/council-settings.abcdef"
+  find "$state" -mindepth 1 -exec touch -t 200001010000 {} +
+  export FAKE_FABLE=99
+  copy="$("$MODEL" tree "$src" 2>/dev/null)"
+  assert "Opus gets a copy in the state folder" contains "$state/revmux-tree." "$copy"
+  assert "an old copy with files in it is removed" test ! -e "$state/revmux-tree.oldold"
+  assert "an old folder of another name stays" test -d "$state/revmux-tree.manual-one"
+  assert "an old file stays" test -f "$state/revmux-tree.abcdef"
+  assert "the council's settings stay" test -f "$state/council-settings.abcdef"
+  second="$("$MODEL" tree "$src" 2>/dev/null)"
+  assert "a new copy of an old source survives the next call" test -d "$copy/prompts"
+  assert "each call makes its own copy" test "$copy" != "$second"
+
+  assert_eq "the copy differs only in the model and the name of the Fable reviewers" \
+    "< - {name: fable,
+< model: claude/fable:high
+> - {name: opus,
+> model: claude/opus:xhigh" \
+    "$(diff -r "$src" "$copy" | grep '^[<>]' | sed -E 's/^([<>]) +/\1 /; s/(name: [a-z]+,).*/\1/' | sort -u)"
+
+  printf -- '---\nmodel: claude/Fable\n---\nbody\n' >"$src/prompts/profiles/odd.md"
+  second="$(find "$state" -name 'revmux-tree.??????' -type d | wc -l)"
+  assert_eq "a profile that still names Fable fails" "1" "$(status_of "$MODEL" tree "$src")"
+  assert_eq "that failure leaves no copy" "$second" "$(find "$state" -name 'revmux-tree.??????' -type d | wc -l)"
+  rm -rf "$SANDBOX"
+}
+
+# shellcheck disable=SC2016  # the backticks below are Markdown, not shell
+test_model_rules() {
+  local brief tree council going report readme
+  brief="$(section_text 'The brief')" tree="$(section_text 'The prompt tree')"
+  council="$(section_text Council)" going="$(section_text 'Keep going')" report="$(section_text Report)"
+
+  assert "the brief records the models" contains '8. **Models**' "$brief"
+  assert "the recorded model is the one revmux resolves" \
+    contains '`revmux config --config-dir <folder>` resolves for the Claude reviewer' "$brief"
+  assert "a forced Opus goes on each command, also after a resume" \
+    contains 'put `OPSX_FLOW_CLAUDE_MODEL=opus` in front of every `claude-model.sh tree` and `council.sh start` of the run, also after a resume' "$brief"
+
+  assert "every round of a shipped profile gets its folder from the script" \
+    contains 'Before **every** round of a shipped profile, after the comparison of the tree below' "$tree"
+  assert "the script gets the tree" contains '/scripts/claude-model.sh" tree <tree>' "$tree"
+  assert "one folder serves the whole round" contains 'Use the one `<folder>` for every command of the round' "$tree"
+  assert "every revmux command gets that folder" \
+    contains 'Pass `--config-dir <folder>` on every revmux command of the round' "$tree"
+  assert "no command is given the tree itself" lacks '--config-dir <tree>' "$tree"
+  assert "a new folder is checked again" \
+    contains 'Also before a later round whose `<folder>` is not that of the round before' "$tree"
+
+  assert "the chair's model goes into the brief" contains 'prints it as `claudeModel`' "$council"
+  assert "an open council on Fable is replaced when Opus is forced" \
+    contains 'when Opus was forced after the session started and its chair runs on Fable' "$council"
+  assert "the panes are read in the driver's window" \
+    contains 'session text --target <id> --window "$AGTERM_WINDOW_ID" --pane left' "$council"
+  assert "a stopped chair is tested for a used-up limit" contains 'do "A used-up limit" first' "$council"
+
+  assert "a usage limit is no ordinary model error" \
+    contains 'A usage limit is the exception: do "A used-up limit"' "$going"
+  assert "a warning is no refusal" contains '`allowed_warning` is no refusal' "$going"
+  assert "the cases that ask stand in order" bash -c '
+    [[ $1 == *"1. The round has another model error too"*"2. The member ran on Opus"*"3. The refusal names a shared limit"*"4. "*"used-limit"*"anything except \`fable\`"*"5. For a round:"*"still resolves the Claude reviewer to Fable"* ]]' _ "$going"
+  assert "a used-up Fable limit asks nothing, also for a forced Fable" \
+    contains '**Do not ask**, also when the user forced Fable' "$going"
+  assert "Opus holds for the rest of the run" \
+    contains 'write "Opus is forced for the rest of the run" into the brief' "$going"
+  assert "a shared or unknown limit offers Opus or a later repeat" \
+    contains 'a shared or an unknown limit, on Fable: go on with Opus for the rest of the run; the same again after the reset' "$going"
+  assert "a limit on Opus does not offer Opus" \
+    contains 'a limit reached on Opus: the same again after the reset' "$going"
+  assert "a council also offers the user's own answers" \
+    contains 'for a council, in each case: the user answers this batch' "$going"
+
+  assert "the report says that Opus took over" contains '"Fable was out of limits, Opus was used."' "$report"
+  assert "the report names each round and council on Opus" \
+    contains 'each round and each council that ran on Opus in place of Fable, with the reason' "$report"
+  assert "the report names the resolved model of a project profile" \
+    contains 'the model that revmux resolved for its Claude reviewer, Fable included' "$report"
+  assert "the report names an unknown limit once" contains 'Say once when the limit could not be read' "$report"
+
+  readme="$(flat <"$REPO_ROOT/README.md")"
+  local name
+  for name in OPSX_FLOW_FABLE_MAX OPSX_FLOW_CLAUDE_MODEL; do
+    assert "the script reads $name" grep -q "$name" "$MODEL"
+    assert "the README explains $name" contains "\`$name" "$readme"
+  done
+}
+
 # --- Tests: start -------------------------------------------------------------
 
 test_start() {
@@ -1056,7 +1302,9 @@ test_start() {
   assert "the settings file holds the permissions" \
     jq_ok '.permissions.deny | index("Bash(git push*)")' \
     "$(find "$XDG_CACHE_HOME" -name 'council-settings.*')"
-  assert "the chair gets the model and high effort" contains "--model fable --effort high" "$claude"
+  assert "with an unknown limit the chair runs on Fable at high effort" \
+    contains "--model fable --effort high" "$claude"
+  assert_eq "start names the chair's model" "fable" "$(jq -r .claudeModel <<<"$out")"
   assert "the chair's launch line has no --add-dir" lacks "--add-dir" "$claude"
   assert_eq "a start with no folder writes an empty folder list" "[]" \
     "$(chair_settings .permissions.additionalDirectories)"
@@ -1078,6 +1326,24 @@ test_start() {
     contains "sandbox_workspace_write.network_access=true" "$codex"
   assert "the model override is used" contains "-m gpt-x " "$codex"
   assert "no profile is set when the driver has none" lacks "CLAUDE_CONFIG_DIR" "$(restart_line NEW-2-L)"
+  rm -rf "$SANDBOX"
+
+  make_sandbox
+  out="$(FAKE_FABLE=99 "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" 2>"$SANDBOX/err")"
+  assert "with a used Fable limit the chair runs on Opus at xhigh" \
+    contains "--model opus --effort xhigh" "$(restart_line NEW-2-L)"
+  assert_eq "start names Opus" "opus" "$(jq -r .claudeModel <<<"$out")"
+  assert "start shows the reason" contains '99% of the Fable limit' "$(cat "$SANDBOX/err")"
+  FAKE_FABLE=20 "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT" >/dev/null 2>&1
+  assert "with room in the limit the chair runs on Fable" \
+    contains "--model fable --effort high" "$(restart_line NEW-3-L)"
+  rm -rf "$SANDBOX"
+
+  make_sandbox
+  assert_eq "a wrong model name fails the start" "1" \
+    "$(OPSX_FLOW_CLAUDE_MODEL=sonnet status_of "$COUNCIL" start --cwd "$REPO" --context "$CONTEXT")"
+  assert_eq "that failure opens no session" "DRIVER" "$(open_sessions)"
+  assert_eq "that failure leaves no settings file" "0" "$(settings_files)"
   rm -rf "$SANDBOX"
 
   make_sandbox
@@ -1359,6 +1625,13 @@ main() {
   test_watch_review
   test_watch_rules
   test_settings
+  test_sandbox_isolates_model
+  test_model_choose
+  test_model_unknown
+  test_model_haiku
+  test_model_used_limit
+  test_model_tree
+  test_model_rules
   test_start
   test_start_failures
   test_dirs_file
