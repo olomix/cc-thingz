@@ -15,6 +15,12 @@ Checked on 2026-12-27 with Claude Code 2.1.358, agterm 0.48.0 and revmux
 0.6.2:
 
 - A background job has `CLAUDE_JOB_DIR=<config>/jobs/<job id>` in its shell.
+- agterm's source: an open window that mirrors a server or another Mac has
+  `remote` in `window list`, and `session new` there runs on that host.
+  `window list` is answered from a cache even when the app hangs; `tree` is
+  not. A session moves between the workspaces of one window only.
+- agterm's reference: while the display sleeps `session new` answers with an
+  ID, but its command does not run.
 - `agtermctl` with no `AGTERM_*` variable reaches the running app at its
   default socket and lists its windows and the frontmost window's tree.
 - The clients of a job connect to the daemon only. No record was found that
@@ -42,7 +48,7 @@ cover it without the app.
 ## Abstractions this change touches
 
 - `node` and `win` in `plugins/opsx-flow/scripts/council.sh`: extend them.
-  In a background job the window of a session is looked up.
+  In a background job, and only there, the window of a session is looked up.
 - `AGTERMCTL` in `council.sh`, which the tests replace: use it, in the new
   file too.
 - `plugins/opsx-flow/scripts/watch-review.sh`, the start of every round:
@@ -52,6 +58,14 @@ cover it without the app.
   for a session of its own.
 - `tests/fixtures/fake-agtermctl.sh`: extend it. It has no windows,
   workspaces or session commands.
+- The `perl -e 'alarm shift; exec @ARGV'` limit of `ask_claude` in
+  `plugins/opsx-flow/scripts/claude-model.sh`: go around it. It is one line
+  inside a function that is about Claude Code's arguments; the new file has
+  the line once, for `agtermctl`.
+- `flat`, `step_text` and `section_text` in `tests/opsx-flow_test.sh`: use
+  them for the text tests.
+- `watch_env` in `tests/opsx-flow_test.sh`: extend it. It must also start the
+  wrapper with `--change`.
 - `make_sandbox` in `tests/opsx-flow_test.sh`: extend it. It must unset
   `CLAUDE_JOB_DIR`, or the suite fails inside a background job.
 
@@ -92,19 +106,24 @@ a background job it **unsets** every `AGTERM_*` and `REX_*` variable and
 offers functions that:
 
 - say whether this is a background job;
-- print the reason why agterm cannot be used, or nothing. This asks
-  `window list --json` for an open window, under a 10 second alarm, so an app
-  that hangs does not block the run;
-- print the window and the ID of the job's workspace. It looks through the
-  tree of every open window for a name that starts with `opsx-flow` and ends
-  with `(<job id>)`, so the change's name is not needed to find it;
+- print the reason why agterm cannot be used, or nothing. It asks
+  `window list --json` for an open window without `remote`, and that window's
+  `tree`, because an app that hangs still answers the first;
+- print the window and the ID of the change's workspace, by its exact name,
+  from the trees of the open windows without `remote`;
 - open a session in that workspace. An existing workspace is addressed by its
   ID and window; otherwise `--workspace-name` with `--create-workspace` in
-  the frontmost window, by its ID;
+  the frontmost window without `remote`, or another open one, by its ID;
 - print the window that holds a session;
 - remove the workspace when its tree node holds no session.
 
-Without a change name the workspace is called `opsx-flow (<job id>)`.
+Every `agtermctl` call of this file runs under one function with a 10 second
+limit. A call that times out or fails means "agterm does not answer", never
+"there is no such workspace".
+
+The name is `opsx-flow: <change> (<job id>)`, and `opsx-flow (<job id>)`
+without a change. The lookup compares the whole name, so a second change of
+the same job gets its own workspace.
 
 ### council.sh
 
@@ -115,16 +134,17 @@ Without a change name the workspace is called `opsx-flow (<job id>)`.
   user's sidebar.
 - `start` gets `--change NAME`, used only for the workspace. In a background
   job it does not look for the driver's own session.
-- After the arguments are read, `win` is set to the window of the session
-  that the command is about. `node` looks again when it does not find the
-  session there, because the user can move a session during a long `wait`.
+- In a background job `send`, `wait`, `close`, `tell` and `panes` set `win`
+  to the window of their session after the arguments are read, in the calling
+  shell. Outside one `win` stays `AGTERM_WINDOW_ID`. One lookup for each
+  command is enough: agterm cannot move a session to another window.
 - `abandon_start` also removes the empty workspace.
 - `tell --session SID --pane PANE TEXT` mails one member, and
   `panes --session SID` prints the text of both panes. `SKILL.md` uses them
   in place of raw `agtermctl` calls, whose window and sender would come from
   the wrong variables. They work the same outside a background job.
-- `cleanup` removes the job's empty workspace and does nothing elsewhere. The
-  skill runs it after the last `close`.
+- `cleanup --change NAME` removes the empty workspace of that change and does
+  nothing outside a background job. The skill runs it after the last `close`.
 
 ### watch-review.sh
 
@@ -143,10 +163,23 @@ In a background job the script does not call the launcher:
 3. Open the session with the command `/bin/bash <folder>/run`, two plain
    words that every shell reads the same way. The folder's path is checked
    for characters that need quotes, and `/tmp` is used when it has any.
+   Then pin its restore with `session restore --none`: after a restart of
+   agterm no mode runs the review a second time.
 4. Print the link on stderr. Wait for the status file, or for the end of the
    PID; 30 seconds without a PID count as a failed start.
 5. Print the report and exit with the status. An empty report changes 0 and 1
    into 3.
+
+The script keeps the ID of the session it opened. On every end without a
+status it closes that session, if it still exists, and after a failed start it
+removes the empty workspace. A trap gives 3 to every failure before revmux's
+status is known, as the launcher's own trap does: a plain `set -e` exit with 1
+would read as "the review found something".
+
+A failed start of any kind, from no answer to no PID, prints a line that
+begins with `watch-review: background job without a window:` and the reason. A
+session that ended early prints another message, because the user may have
+closed it on purpose.
 
 The file, and not an `env NAME=value` command line, carries the environment:
 a command line is visible in `ps`, and the line can be long. The variables are
@@ -157,8 +190,7 @@ none.
 When a signal stops `watch-review.sh`, the review goes on in its session, and
 the folder stays because revmux still writes into it. The skill already reads
 `findings.json` from the archive in that case. On every other exit the folder
-is removed; after a restart of agterm a restored session command then finds
-no file and ends.
+is removed.
 
 Alternatives:
 - The launcher with a fake `agtermctl` that turns `overlay open` into
@@ -168,11 +200,19 @@ Alternatives:
 
 ### The skill
 
-A round whose wrapper names the background job in its error goes headless at
-once: a second attempt cannot succeed. The other steps of Watch mode, with the
-retry and `REVMUX_AGTERM_PERCENT`, stay for the rest. The link reaches the
-user when the driver reads the output of the running command once, after the
-start.
+The rule who gets a question stands in several places: the description, the
+Overview, Validation, Triage, Council and Asking the user. Each says "inside
+agterm" today, and each changes to "when `council.sh check` passes". The
+check runs once in a run, before the first hand-over, as now.
+
+A round whose wrapper prints the line of a failed start goes headless at once:
+a second attempt has the same result, for example while the display sleeps.
+The other steps of Watch mode, with the retry and `REVMUX_AGTERM_PERCENT`,
+stay for the rest, a session that ended early included.
+
+The link reaches the user from the output of the running command: the driver
+reads it until the link or an error is there, for at most 60 seconds, and then
+waits for the end as before.
 
 ## Risks / Trade-offs
 
@@ -182,9 +222,12 @@ start.
   The link and the message tell the user.
 - [The daemon was started from an agterm with another socket] → The default
   socket is used. An app that listens elsewhere counts as "does not answer".
-- [The frontmost window mirrors a remote host] → The session would start on
-  that host, and the script file is not there. The start then fails after 30
-  seconds and the round runs without a window.
+- [agterm is restarted during a review] → The review ends, and agterm can
+  restore a plain shell in its session after the wrapper gave up. The
+  workspace then stays, and the user closes it.
+- [The user drags a session into the workspace between the check and the
+  removal] → agterm has no "delete only if empty". The two calls follow each
+  other at once.
 - [revmux's launcher forwards a new variable later] → The list in
   `watch-review.sh` must follow. A test compares it with the installed
   launcher and skips without one.

@@ -33,7 +33,7 @@ Outside a background job the council SHALL open beside the driver's session, and
 - **THEN** the review opens through the launcher's Rex split
 
 ### Requirement: The council check of a background job asks agterm itself
-In a background job `council.sh check` SHALL succeed when the council's tools are installed and a running agterm reports an open window, and SHALL otherwise exit 5. It SHALL open nothing.
+In a background job `council.sh check` SHALL succeed when the council's tools are installed and a running agterm reports an open window of this machine, and SHALL otherwise exit 5. It SHALL open nothing. A window that mirrors another host does not count.
 
 #### Scenario: agterm runs
 - **WHEN** a background job without any agterm variable runs the check, and agterm answers with an open window
@@ -47,16 +47,43 @@ In a background job `council.sh check` SHALL succeed when the council's tools ar
 - **WHEN** agterm answers and every window is closed
 - **THEN** the check exits 5 and its message says so
 
+#### Scenario: Only a mirrored window is open
+- **WHEN** the only open window mirrors another host
+- **THEN** the check exits 5, and no command of the council reaches that host
+
+#### Scenario: agterm hangs
+- **WHEN** agterm accepts a request and never answers it
+- **THEN** the check ends within a limited time and exits 5
+
+### Requirement: The check decides who gets a question
+The skill SHALL send a finding that needs a decision to the council when `council.sh check` passes, whether or not the run has the variables of an agterm session, and to the user otherwise. Questions that the skill reserves for the user SHALL still go to the user.
+
+#### Scenario: A background job that can reach agterm
+- **WHEN** a background job without agterm variables triages a non-obvious finding and the check passes
+- **THEN** the finding goes to the council
+
+#### Scenario: A reserved question
+- **WHEN** the same run has a question about the branch
+- **THEN** the user is asked
+
 ### Requirement: The windows of a background job share one workspace
 The council and the review rounds of a background job SHALL open as sessions in one agterm workspace whose name is `opsx-flow: <change> (<job id>)`. It SHALL be created when it does not exist, found again in whichever open window holds it, and the user's selection and focus SHALL stay as they are.
 
 #### Scenario: The first window of the run
 - **WHEN** a background job opens its first review round and no such workspace exists
-- **THEN** the workspace is created in the frontmost window and the session is in it, not selected
+- **THEN** the workspace is created in the frontmost window of this machine and the session is in it, not selected
 
 #### Scenario: Another window is in front
 - **WHEN** the workspace exists in one window and the user looks at another window
 - **THEN** the next session opens in the existing workspace and no second one is created
+
+#### Scenario: A mirrored window is in front
+- **WHEN** the frontmost window mirrors another host and a window of this machine is open too
+- **THEN** the workspace is created in the window of this machine
+
+#### Scenario: A second change in the same job
+- **WHEN** one background job runs a second change while the workspace of the first still exists
+- **THEN** the second change gets a workspace with its own name
 
 #### Scenario: Two jobs
 - **WHEN** two background jobs run the same change
@@ -78,7 +105,7 @@ In a background job a review round SHALL run revmux as the main program of a new
 
 #### Scenario: A round
 - **WHEN** a background job starts a review round and agterm answers
-- **THEN** a session opens in the workspace with revmux's interface as its main screen, and no overlay is opened
+- **THEN** a session opens in the workspace with revmux's interface as its main screen, and no overlay is opened, and the session is the only review session of the job
 
 #### Scenario: The next round
 - **WHEN** a round has ended and another one starts
@@ -103,6 +130,17 @@ Such a round SHALL print revmux's report on stdout and exit with revmux's status
 - **WHEN** `revmux` is not on `PATH`
 - **THEN** the command exits 127 and opens no session
 
+### Requirement: A review that does not start leaves nothing behind
+When the session of a review was opened and revmux does not start in it, or the session ends early, the command SHALL close exactly that session if it still exists. After a failed start it SHALL also remove the workspace when it is empty.
+
+#### Scenario: The display sleeps
+- **WHEN** agterm creates the session but does not start its program
+- **THEN** the command gives up after a limited time, closes the session, removes the empty workspace and exits 3
+
+#### Scenario: agterm refuses the session
+- **WHEN** agterm answers and the new session is refused
+- **THEN** the command exits 3 and no empty workspace remains
+
 ### Requirement: A review session gets the caller's environment
 revmux in such a session SHALL run in the caller's directory, with the caller's `PATH` and the same configuration variables that revmux's launcher forwards. No environment value SHALL appear in a command line.
 
@@ -114,12 +152,16 @@ revmux in such a session SHALL run in the caller's directory, with the caller's 
 - **WHEN** the caller's directory or an argument contains spaces or quotes
 - **THEN** revmux gets both unchanged
 
-### Requirement: A background job without agterm reviews without a window
-When a background job cannot reach agterm, a review round SHALL not try another terminal: the command SHALL exit 3 with a message that names the background job, and the skill SHALL run that round without a window at once and tell the user how to follow it.
+### Requirement: A round that agterm cannot show runs without a window
+When a background job cannot reach agterm or cannot start the review there, the command SHALL try no other terminal and SHALL exit 3 with a message that names the background job. The skill SHALL then run that round without a window at once and tell the user how to follow it.
 
 #### Scenario: agterm does not run
 - **WHEN** a background job starts a review round and agterm does not answer
 - **THEN** the round runs with `--no-tui` without a second attempt at a window, and the user gets the reason and the command to follow the log
+
+#### Scenario: The user closed the review
+- **WHEN** the review ran and its session was closed before the end
+- **THEN** the message does not name this case, and the skill's ordinary steps for a failed window apply
 
 ### Requirement: The user learns where the windows are
 When the run opens a session in a background job, the skill SHALL give the user the session's `agterm://session/<id>` link at once.
