@@ -247,6 +247,28 @@ claude --resume 11111111-2222-3333-4444-555555555555
 ```
 ````
 
+A session in a Claude Code worktree (`<checkout>/.claude/worktrees/`) is
+resumed the way Claude Code prints it on exit, from the main checkout:
+
+````
+## billing: retry webhook deliveries
+```bash
+# CLAUDE_CONFIG_DIR=/path/to/claude-config
+# worktree branch: worktree-retry
+# stops when the worktree is gone and this branch exists, because --worktree resets it: worktree-retry
+# to go on, restore the worktree on the branch you want, for example: git worktree add .claude/worktrees/retry worktree-retry
+cd /path/to/project &&
+{ [ -e .claude/worktrees/retry/.git ] || ! env git show-ref --verify --quiet refs/heads/worktree-retry; } &&
+claude --worktree retry --resume 11111111-2222-3333-4444-555555555555
+```
+````
+
+If the worktree is gone, `--worktree` makes it again and moves its branch to a
+new start, which would drop commits from that branch. The second command stops
+the entry in that case. If the branch is gone too, nothing can be lost and the
+session resumes in a new worktree. A session in a git worktree at any other
+place gets `cd <worktree>` and plain `claude --resume`.
+
 Claude finds the note through the **fsnotes** plugin (the most recently
 modified note titled like "Unfinished Claude sessions", created if there is
 none) and writes the short title. The rest is one deterministic script,
@@ -257,13 +279,14 @@ none) and writes the short title. The rest is one deterministic script,
   unchanged and the script prints the heading the session is under.
 - `session-park.sh newest <note-path>...` — print the most recently modified
   of several candidate notes.
-- `session-park.sh info` — print the session ID, directory and config
-  directory only.
+- `session-park.sh info` — print only the session ID, directory, config
+  directory and, when the entry uses `--worktree`, the worktree name.
 
 The session ID comes from `CLAUDE_CODE_SESSION_ID`. The directory is the one
 the session started in, read from the session transcript, so the resumed
 session starts in the same place; a later `cd` inside the session does not
-change it. `--session-id` and `--dir` override both. The comment line records
+change it. For a session in a worktree the last worktree in the transcript
+decides. `--session-id` and `--dir` override both. The comment line records
 which Claude config directory (profile) owns the session; it is a comment
 because the profile is normally selected outside the command, for example by
 direnv.
@@ -280,7 +303,8 @@ advisory: it orders session-park runs, not edits made in the FSNotes app.
 ### Requirements
 
 The **fsnotes** plugin, and `jq` to read the start directory from the
-transcript (without it the current directory is used).
+transcript (without it the current directory is used). `git` is optional: with
+it the entry names the branch that is checked out in the worktree now.
 
 ### Install
 

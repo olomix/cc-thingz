@@ -66,7 +66,7 @@ version_set() {
 
 # has_description <SKILL.md> : true when the frontmatter has a description.
 has_description() {
-  frontmatter "$1" | grep -q '^description:'
+  grep -q '^description:' <<< "$(frontmatter "$1")"
 }
 
 # no_backup_files <dir> : true when the script left no note backup in <dir>.
@@ -316,6 +316,296 @@ test_add_edge_cases() {
   rm -rf "$SANDBOX"
 }
 
+# --- Tests: worktrees ---------------------------------------------------------
+
+WT_ROOT=/work/project/.claude/worktrees
+
+# worktree_record <path> <name> [branch] [original-dir] : print a transcript
+# record of a session that is in the worktree.
+worktree_record() {
+  jq -nc --arg path "$1" --arg name "$2" --arg branch "${3-worktree-$2}" \
+    --arg original "${4-/work/project}" \
+    '{type: "worktree-state", worktreeSession: {originalCwd: $original,
+      worktreePath: $path, worktreeName: $name, worktreeBranch: $branch}}'
+}
+
+# unbound_record : print a transcript record without a worktree.
+unbound_record() {
+  printf '{"type":"worktree-state","worktreeSession":null}\n'
+}
+
+# cwd_record <dir> : print a transcript record with a working directory.
+cwd_record() {
+  jq -nc --arg dir "$1" '{type: "user", cwd: $dir}'
+}
+
+# set_transcript : replace the transcript of $SESSION_ID with stdin.
+set_transcript() {
+  cat > "$SANDBOX/claude/projects/-work-project/$SESSION_ID.jsonl"
+}
+
+# assert_target <description> <dir> [worktree] : check what info prints for
+# the transcript of $SESSION_ID.
+assert_target() {
+  local expected
+  expected="id=$SESSION_ID"$'\n'"dir=$2"$'\n'"config_dir=$SANDBOX/claude"
+  [[ -z "${3-}" ]] || expected+=$'\n'"worktree=$3"
+  assert_eq "$1" "$expected" "$(park info --session-id "$SESSION_ID")"
+}
+
+test_worktree_target() {
+  local out nulls label
+  make_sandbox
+
+  { worktree_record "$WT_ROOT/a" a; cwd_record "$WT_ROOT/a"; } | set_transcript
+  assert_target "a session in a worktree resumes from the checkout" \
+    /work/project a
+  out="$(park info --session-id "$SESSION_ID" --dir /elsewhere)"
+  assert_eq "--dir turns the worktree lookup off" \
+    "id=$SESSION_ID"$'\n'"dir=/elsewhere"$'\n'"config_dir=$SANDBOX/claude" \
+    "$out"
+
+  {
+    worktree_record "$WT_ROOT/a" a
+    cwd_record "$WT_ROOT/a"
+    unbound_record
+    worktree_record "$WT_ROOT/b" b
+    cwd_record "$WT_ROOT/b"
+  } | set_transcript
+  assert_target "a session that moved uses the last worktree" /work/project b
+
+  { cwd_record /work/project; worktree_record "$WT_ROOT/a" a; } |
+    set_transcript
+  assert_target "a worktree entered later is found" /work/project a
+
+  worktree_record "$WT_ROOT/a" a worktree-a "$WT_ROOT/a" | set_transcript
+  assert_target "a worktree as its own original directory gives the checkout" \
+    /work/project a
+
+  worktree_record "$WT_ROOT/team+feature" team/feature | set_transcript
+  assert_target "a name with a slash is kept" /work/project team/feature
+
+  worktree_record /work/project-fix project-fix | set_transcript
+  assert_target "an external worktree is entered directly" /work/project-fix
+  worktree_record "$WT_ROOT/team/feature" feature | set_transcript
+  assert_target "a nested worktree path is entered directly" \
+    "$WT_ROOT/team/feature"
+
+  { worktree_record "$WT_ROOT/a" a; printf '{"type":"worktree-state","work'; } |
+    set_transcript
+  assert_target "a torn last record is ignored" /work/project a
+  {
+    cwd_record /work/project
+    jq -nc --arg text "$(worktree_record "$WT_ROOT/a" a)" \
+      '{type: "user", cwd: "/work/project", text: $text}'
+    printf '{"type":"worktree-state","worktreeSession":{"new":"format"}}\n'
+  } | set_transcript
+  assert_target "quoted and unusable records are ignored" /work/project
+
+  for nulls in 1 3; do
+    label="with $nulls record(s) without a worktree"
+    {
+      worktree_record "$WT_ROOT/a" a
+      repeat_unbound "$nulls"
+    } | set_transcript
+    assert_target "an ended session is in its worktree $label" /work/project a
+
+    {
+      worktree_record "$WT_ROOT/a" a
+      repeat_unbound "$nulls"
+      cwd_record "$WT_ROOT/a/sub"
+      unbound_record
+    } | set_transcript
+    assert_target "a session that went on inside is in its worktree $label" \
+      /work/project a
+
+    {
+      worktree_record "$WT_ROOT/a" a worktree-a /work/project/sub
+      repeat_unbound "$nulls"
+      cwd_record /work/project
+      unbound_record
+    } | set_transcript
+    assert_target "a session that left uses the original directory $label" \
+      /work/project/sub
+
+    {
+      worktree_record "$WT_ROOT/a" a worktree-a "$WT_ROOT/a"
+      repeat_unbound "$nulls"
+      cwd_record "$WT_ROOT/ab"
+    } | set_transcript
+    assert_target "an original directory in the left worktree gives the checkout $label" \
+      /work/project
+
+    {
+      worktree_record "$WT_ROOT/b" b worktree-b "$WT_ROOT/a"
+      repeat_unbound "$nulls"
+      cwd_record "$WT_ROOT/a"
+    } | set_transcript
+    assert_target "an original directory in another worktree is kept $label" \
+      "$WT_ROOT/a"
+  done
+
+  rm -rf "$SANDBOX"
+}
+
+# repeat_unbound <count> : print that many records without a worktree.
+repeat_unbound() {
+  local i
+  for ((i = 0; i < $1; i++)); do unbound_record; done
+}
+
+# parked_block : park $SESSION_ID in a new note and print the code block of
+# the entry without its fences.
+parked_block() {
+  local note="$SANDBOX/notes/block.markdown"
+  printf '# Block\n' > "$note"
+  park add --session-id "$SESSION_ID" "$note" t >/dev/null
+  # shellcheck disable=SC2016 # the backticks are Markdown fences
+  sed -n '/^```bash$/,/^```$/p' "$note" | sed '1d;$d'
+}
+
+# guarded_block <dir> <leaf> <name> <branch> : print the expected code block
+# for values that need no quotes.
+guarded_block() {
+  printf '# CLAUDE_CONFIG_DIR=%s\n' "$SANDBOX/claude"
+  printf '# worktree branch: %s\n' "$4"
+  printf '# stops when the worktree is gone and this branch exists, because --worktree resets it: worktree-%s\n' "$2"
+  printf '# to go on, restore the worktree on the branch you want, for example: git worktree add .claude/worktrees/%s %s\n' "$2" "$4"
+  printf 'cd %s &&\n' "$1"
+  printf '{ [ -e .claude/worktrees/%s/.git ] || ! env git show-ref --verify --quiet refs/heads/worktree-%s; } &&\n' "$2" "$2"
+  printf 'claude --worktree %s --resume %s\n' "$3" "$SESSION_ID"
+}
+
+# assert_rejected <description> : parking $SESSION_ID exits 1 and leaves the
+# list note unchanged.
+assert_rejected() {
+  local note="$SANDBOX/notes/Sessions.markdown" before rc
+  before="$(cat "$note")"
+  set +e
+  park add --session-id "$SESSION_ID" "$note" t >/dev/null 2>&1
+  rc=$?
+  set -e
+  assert_eq "$1 exits 1" "1" "$rc"
+  assert_eq "$1 leaves the note unchanged" "$before" "$(cat "$note")"
+}
+
+test_worktree_entry() {
+  local block
+  make_sandbox
+
+  worktree_record "$WT_ROOT/a" a | set_transcript
+  assert_eq "the entry of a worktree session is guarded" \
+    "$(guarded_block /work/project a a worktree-a)" "$(parked_block)"
+  assert_eq "comments use only characters that are safe to paste" "" \
+    "$(parked_block | grep '^#' | tr -d 'A-Za-z0-9 #:,.=/_\n-')"
+
+  { worktree_record "$WT_ROOT/a" a; unbound_record; } | set_transcript
+  assert_eq "the entry of an ended session is guarded" \
+    "$(guarded_block /work/project a a worktree-a)" "$(parked_block)"
+
+  worktree_record "$WT_ROOT/team+feature" team/feature worktree-team+feature |
+    set_transcript
+  assert_eq "the guard uses the directory name, not the worktree name" \
+    "$(guarded_block /work/project team+feature team/feature worktree-team+feature)" \
+    "$(parked_block)"
+
+  worktree_record "$WT_ROOT/a" a '' | set_transcript
+  block="$(parked_block)"
+  assert_eq "without a branch only the stop comment is left" "2" \
+    "$(grep -c '^#' <<< "$block")"
+  assert "without a branch the guard is kept" \
+    contains 'refs/heads/worktree-a; } &&' "$block"
+
+  worktree_record "/work/my project/.claude/worktrees/a" a | set_transcript
+  assert "a checkout with a space is quoted" \
+    contains "cd '/work/my project' &&" "$(parked_block)"
+
+  { worktree_record /work/project-fix project-fix; unbound_record; } |
+    set_transcript
+  assert_eq "the entry of an external worktree starts claude only there" \
+    "# CLAUDE_CONFIG_DIR=$SANDBOX/claude"$'\ncd /work/project-fix &&\nclaude --resume '"$SESSION_ID" \
+    "$(parked_block)"
+
+  worktree_record "$WT_ROOT/a" $'a\nb' | set_transcript
+  assert_rejected "a worktree name with a newline"
+  worktree_record $'/work/\tx/.claude/worktrees/a' a | set_transcript
+  assert_rejected "a worktree path with a tab"
+  cwd_record $'/work/\tx' | set_transcript
+  assert_rejected "a first directory with a tab"
+  cwd_record $'/work/project\n' | set_transcript
+  assert_rejected "a first directory that ends with a newline"
+
+  rm -rf "$SANDBOX"
+}
+
+# run_block <block> : run a parked code block with a stub claude and print
+# the arguments the stub got, or nothing when it did not start.
+run_block() {
+  (cd "$SANDBOX" && PATH="$SANDBOX/bin:$PATH" bash -c "$1" 2>/dev/null) || true
+}
+
+test_worktree_guard() {
+  local repo tree block started gone_block
+  make_sandbox
+  mkdir "$SANDBOX/bin"
+  printf '#!/bin/sh\necho "claude $*"\n' > "$SANDBOX/bin/claude"
+  chmod +x "$SANDBOX/bin/claude"
+  repo="$(cd "$SANDBOX" && pwd -P)/repo"
+  tree="$repo/.claude/worktrees/team+feature"
+  git init -q "$repo"
+  git -C "$repo" -c user.name=t -c user.email=user@example.com \
+    commit -q --allow-empty -m init
+  git -C "$repo" worktree add -q -b worktree-team+feature "$tree"
+  worktree_record "$tree" team/feature worktree-team+feature "$repo" |
+    set_transcript
+  started="claude --worktree team/feature --resume $SESSION_ID"
+
+  block="$(parked_block)"
+  assert_eq "claude starts when the worktree is in place" \
+    "$started" "$(run_block "$block")"
+
+  # shellcheck disable=SC2016 # the branch name must stay literal
+  git -C "$tree" switch -q -c 'topic$(date)'
+  block="$(parked_block)"
+  assert "the comment names the branch checked out now, quoted" \
+    grep -qxF "# worktree branch: 'topic\$(date)'" <<< "$block"
+  assert_eq "claude starts with another branch checked out" \
+    "$started" "$(run_block "$block")"
+
+  git -C "$tree" switch -q --detach
+  assert "a detached HEAD gives the recorded branch" \
+    grep -qxF '# worktree branch: worktree-team+feature' <<< "$(parked_block)"
+
+  git -C "$repo" worktree remove --force "$tree"
+  gone_block="$(parked_block)"
+  assert "a missing worktree gives the recorded branch" \
+    grep -qxF '# worktree branch: worktree-team+feature' <<< "$gone_block"
+  assert_eq "claude does not start when only the branch is left" \
+    "" "$(run_block "$gone_block")"
+
+  mkdir -p "$tree"
+  assert "a plain directory gives the recorded branch" \
+    grep -qxF '# worktree branch: worktree-team+feature' <<< "$(parked_block)"
+  assert_eq "a plain directory does not count as the worktree" \
+    "" "$(run_block "$gone_block")"
+  rmdir "$tree"
+
+  git -C "$repo" branch -q -D worktree-team+feature
+  assert_eq "claude starts when the worktree and its branch are gone" \
+    "$started" "$(run_block "$gone_block")"
+
+  mkdir "$SANDBOX/plain"
+  assert_eq "claude starts where git finds no repository" "$started" \
+    "$(GIT_CEILING_DIRECTORIES="$(dirname "$repo")" \
+      run_block "${gone_block//"$repo"/"$SANDBOX/plain"}")"
+
+  rm -rf "$repo"
+  assert_eq "claude does not start when the checkout is gone" \
+    "" "$(run_block "$gone_block")"
+
+  rm -rf "$SANDBOX"
+}
+
 # --- Tests: newest ------------------------------------------------------------
 
 test_newest() {
@@ -522,6 +812,9 @@ main() {
   test_info
   test_add
   test_add_edge_cases
+  test_worktree_target
+  test_worktree_entry
+  test_worktree_guard
   test_newest
   test_failed_write
   test_locking
