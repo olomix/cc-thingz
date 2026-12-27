@@ -137,13 +137,17 @@ review_in_session() {
   write_runner "$revmux" "$@" ${auto_exit:+"$auto_exit"} || no_window "cannot write the session's script"
 
   local opened window session
-  opened=$(open_workspace_session "$change" --cwd "$PWD" --name "review${run:+ $run}" \
-    --command "/bin/bash $folder/run") || {
+  if opened=$(open_workspace_session "$change" --cwd "$PWD" --name "review${run:+ $run}" \
+    --command "/bin/bash $folder/run"); then
+    read -r window session <<<"$opened"
+    echo "watch-review: the review runs in agterm://session/$session" >&2
+  elif [[ -n $(runner_pid) ]]; then
+    # agterm answered too late. A second review must not start beside this one.
+    echo "watch-review: the review runs in agterm, in $(workspace_name "$change")" >&2
+  else
     remove_empty_workspace "$change" || true
     no_window "agterm opened no session"
-  }
-  read -r window session <<<"$opened"
-  echo "watch-review: the review runs in agterm://session/$session" >&2
+  fi
 
   local pid='' deadline=$((SECONDS + ${OPSX_FLOW_START_TIMEOUT:-30}))
   while [[ ! -f $folder/status ]]; do

@@ -14,7 +14,8 @@
 # FAKE_AGTERM_FAIL_RESTART names a pane whose restart command fails.
 # FAKE_AGTERM_DOWN: no answer. FAKE_AGTERM_HANG: "all" or "tree" never returns.
 # FAKE_AGTERM_REFUSE: `session new` fails. FAKE_AGTERM_ASLEEP: a new session
-# never runs its command, as with a sleeping display.
+# never runs its command, as with a sleeping display. FAKE_AGTERM_LATE: the
+# session opens and runs, but the answer does not arrive.
 # shellcheck disable=SC2016  # the $names in single quotes are jq variables
 set -euo pipefail
 
@@ -134,6 +135,11 @@ case "${1:-} ${2:-}" in
     if [[ -n $command && -z ${FAKE_AGTERM_ASLEEP:-} ]]; then
       perl -e 'use POSIX; fork and exit; POSIX::setsid(); exec @ARGV' \
         "${BASH_SOURCE[0]}" __run "$id" "$command" </dev/null >/dev/null 2>&1
+    fi
+    if [[ -n ${FAKE_AGTERM_LATE:-} ]]; then
+      until [[ -e $dir/pid-$id ]]; do sleep 0.05; done
+      sleep 0.5
+      exit 1
     fi
     jq -cn --arg id "$id" '{ok: true, result: {id: $id}}'
     ;;

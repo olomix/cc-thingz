@@ -2044,20 +2044,28 @@ test_job_review_running() {
   # shellcheck disable=SC2016
   assert "only the council is left" until_true eval '[[ $(open_sessions) == DRIVER,NEW-2 ]]'
 
+  # agterm opened the session, but its answer came too late.
+  rc=0
+  FAKE_AGTERM_LATE=1 review --run late >"$SANDBOX/out" || rc=$?
+  assert_eq "a review whose link is unknown still reports" "0 {}" "$rc $(cat "$SANDBOX/out")"
+  assert "a review that runs is no failed start" lacks "without a window" "$(cat "$ERR")"
+  # shellcheck disable=SC2016
+  assert "its session closes too" until_true eval '[[ $(open_sessions) == DRIVER,NEW-2 ]]'
+
   # The pane of the review closes and a split of the user survives it.
   rm "$FAKE/seen"
-  touch "$FAKE/hold" "$FAKE_AGTERM_DIR/split-NEW-5"
+  touch "$FAKE/hold" "$FAKE_AGTERM_DIR/split-NEW-6"
   : >"$FAKE_AGTERM_DIR/calls"
   review --run 3 >/dev/null &
   wrapper=$!
   until_true test -e "$FAKE/seen"
-  kill -HUP -- "-$(cat "$FAKE_AGTERM_DIR/pid-NEW-5")"
+  kill -HUP -- "-$(cat "$FAKE_AGTERM_DIR/pid-NEW-6")"
   rc=0
   wait "$wrapper" || rc=$?
   assert_eq "a review that closes early exits 3" "3" "$rc"
   assert "the message says so" contains "closed before the review finished" "$(cat "$ERR")"
   assert "it is no failed start" lacks "without a window" "$(cat "$ERR")"
-  assert "the session with the user's split stays" contains NEW-5 "$(open_sessions)"
+  assert "the session with the user's split stays" contains NEW-6 "$(open_sessions)"
   assert "nothing was closed" lacks "session close" "$(calls)"
   rm -rf "$SANDBOX"
 }
