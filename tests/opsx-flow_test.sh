@@ -117,7 +117,7 @@ make_sandbox() {
   unset CLAUDE_CONFIG_DIR CODEX_HOME COUNCIL_CODEX_MODEL COUNCIL_CODEX_NETWORK \
     FAKE_RECEIVER FAKE_AGTERM_DEAD_PANE FAKE_AGTERM_FAIL_RESTART COUNCIL_STALL \
     OPSX_FLOW_CLAUDE_MODEL OPSX_FLOW_FABLE_MAX OPSX_FLOW_CALL_TIMEOUT \
-    FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_USAGE FAKE_HAIKU
+    FAKE_FABLE FAKE_ALL FAKE_SESSION FAKE_SONNET FAKE_USAGE FAKE_HAIKU
   export FAKE_CLAUDE_CALLS="$SANDBOX/claude-calls"
 }
 
@@ -1154,6 +1154,9 @@ test_model_used_limit() {
   limit unknown "a session share that is no number" FAKE_FABLE=99 FAKE_SESSION=many
   limit fable "Haiku gives the session share" FAKE_FABLE=99 FAKE_SESSION=many \
     FAKE_HAIKU="$(haiku_json 99 66 30)"
+  limit unknown "Haiku's session share does not stand for another limit" FAKE_FABLE=99 \
+    FAKE_SONNET=many FAKE_SESSION=many FAKE_HAIKU="$(haiku_json 99 66 30)"
+  limit shared "another limit at 100" FAKE_FABLE=99 FAKE_SONNET=100
   limit fable "Haiku reads a changed wording" FAKE_FABLE=99 FAKE_USAGE=reworded \
     FAKE_HAIKU="$(haiku_json 99 66 null)"
   limit shared "Haiku reads a used session" FAKE_FABLE= FAKE_ALL= FAKE_HAIKU="$(haiku_json 99 66 100)"

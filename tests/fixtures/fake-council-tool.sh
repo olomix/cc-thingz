@@ -2,8 +2,9 @@
 # Stands in for codex, claude and mailbox-chat.py in the opsx-flow tests.
 # The answer depends on the arguments, so one script serves all three.
 #
-# The usage report of claude: FAKE_FABLE, FAKE_ALL and FAKE_SESSION are the
-# used shares, "" leaves the line out; without FAKE_FABLE there is no report.
+# The usage report of claude: FAKE_FABLE, FAKE_ALL, FAKE_SESSION and
+# FAKE_SONNET are the used shares, "" leaves the line out; without FAKE_FABLE
+# there is no report.
 # FAKE_USAGE is reworded, invalid, error or hang. FAKE_HAIKU is what Haiku
 # answers, a JSON object; without it Haiku fails. FAKE_CLAUDE_CALLS is the
 # file that records these calls.
@@ -19,6 +20,7 @@ usage_report() {
   echo
   [[ -z ${FAKE_SESSION:-} ]] || echo "Current session: $FAKE_SESSION% used · resets 3pm"
   [[ -z ${FAKE_ALL-66} ]] || echo "Current week (all models): ${FAKE_ALL-66}% used · resets Dec 28 at 3pm"
+  [[ -z ${FAKE_SONNET:-} ]] || echo "Current week (Sonnet only): $FAKE_SONNET% used · resets Dec 28 at 3pm"
   if [[ ${FAKE_USAGE:-} == reworded ]]; then
     echo "Fable weekly limit - $FAKE_FABLE percent consumed"
   elif [[ -n $FAKE_FABLE ]]; then

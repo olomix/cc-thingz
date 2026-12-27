@@ -47,8 +47,8 @@ ask_claude() {
 
 # The shares of the limits, in percent: empty when the report has none, "?"
 # when it has one that cannot be read. others holds one word for each
-# further limit, such as the session's.
-fable='' all_models='' others='' reader='' problem=''
+# limit besides these three.
+fable='' all_models='' session='' others='' reader='' problem=''
 
 read_text() {
   local line share
@@ -59,6 +59,7 @@ read_text() {
     case $line in
       'Current week ('*Fable*'):'*) fable=$share ;;
       'Current week (all models):'*) all_models=$share ;;
+      'Current session'*) session=$share ;;
       *) others+=" $share" ;;
     esac
   done <"$work/report"
@@ -84,9 +85,8 @@ read_with_haiku() {
   if ! is_share "$all_models" && is_share "$h_all"; then
     all_models=$h_all reader=' (read by Haiku)'
   fi
-  if is_share "$h_session"; then
-    others=${others//\?/$h_session}
-    [[ -n $others ]] || others=" $h_session"
+  if ! is_share "$session" && is_share "$h_session"; then
+    session=$h_session reader=' (read by Haiku)'
   fi
 }
 
@@ -104,7 +104,7 @@ read_limits() {
   fi
   read_text
   if ! is_share "$fable" ||
-    [[ $1 == all && ($others == *'?'* || ! $all_models =~ ^[0-9]+$) ]]; then
+    [[ $1 == all && ($session == '?' || ! $all_models =~ ^[0-9]+$) ]]; then
     read_with_haiku
   fi
 }
@@ -152,19 +152,19 @@ used_limit() {
   local max share answer=''
   max=$(threshold)
   read_limits all
-  for share in $all_models $others; do
+  for share in $all_models $session $others; do
     if is_share "$share" && ((share >= 100)); then
       answer=shared
     fi
   done
   if [[ -z $answer ]]; then
-    if is_share "$fable" && ((fable >= max)) && is_share "$all_models" && [[ $others != *'?'* ]]; then
+    if is_share "$fable" && ((fable >= max)) && is_share "$all_models" && [[ $session$others != *'?'* ]]; then
       answer=fable
     else
       answer=unknown
     fi
   fi
-  say "$answer: ${problem:-used are Fable ${fable:-not stated}, all models ${all_models:-not stated}, other limits${others:- not stated} (percent)$reader, the threshold is $max%}"
+  say "$answer: ${problem:-used are Fable ${fable:-not stated}, all models ${all_models:-not stated}, session ${session:-not stated}, others${others:- none} (percent)$reader, the threshold is $max%}"
   echo "$answer"
 }
 
