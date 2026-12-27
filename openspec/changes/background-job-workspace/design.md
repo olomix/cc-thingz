@@ -47,8 +47,10 @@ cover it without the app.
 
 ## Abstractions this change touches
 
-- `node` and `win` in `plugins/opsx-flow/scripts/council.sh`: extend them.
-  In a background job, and only there, the window of a session is looked up.
+- `node` in `plugins/opsx-flow/scripts/council.sh`: use it, unchanged.
+- `win` in the same file, the window that `node` and the other calls read:
+  extend it. In a background job, and only there, it is set by a lookup of the
+  session's window.
 - `AGTERMCTL` in `council.sh`, which the tests replace: use it, in the new
   file too.
 - `plugins/opsx-flow/scripts/watch-review.sh`, the start of every round:

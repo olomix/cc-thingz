@@ -15,6 +15,8 @@ COUNCIL="$PLUGIN_DIR/scripts/council.sh"
 WATCH="$PLUGIN_DIR/scripts/watch-review.sh"
 MODEL="$PLUGIN_DIR/scripts/claude-model.sh"
 JOB="$PLUGIN_DIR/scripts/background-job.sh"
+# Read here: make_sandbox replaces HOME for the rest of the run.
+REVMUX_CACHE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/revmux"
 MARKETPLACE="$REPO_ROOT/.claude-plugin/marketplace.json"
 FAKE_TOOL="$SCRIPT_DIR/fixtures/fake-council-tool.sh"
 TREE="$PLUGIN_DIR/revmux"
@@ -2121,8 +2123,7 @@ test_job_review_signal() {
 # The launcher is not ours: a variable it adds later must be added here too.
 test_job_review_variables() {
   local launcher theirs ours
-  launcher="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/revmux" -name launch-revmux.sh 2>/dev/null |
-    sort -V | tail -1)"
+  launcher="$({ find "$REVMUX_CACHE" -name launch-revmux.sh 2>/dev/null || true; } | sort -V | tail -1)"
   if [[ -z $launcher ]]; then
     echo "skip - the forwarded variables: no revmux launcher is installed"
     return
